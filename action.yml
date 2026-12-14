@@ -80,6 +80,12 @@ runs:
         output-credentials: true
         output-env-credentials: false
 
+    - name: Explain the failed sign-in
+      if: ${{ failure() && steps.aws.outcome == 'failure' }}
+      shell: bash
+      run: |
+        echo "::error title=AWS refused the sign-in::Run \`dply github setup\` again, then commit the file it writes. This happens if the AWS access was removed, or the repository or its main branch was renamed. The workflow also needs the id-token: write permission."
+
     - name: Run dply
       id: dply
       shell: bash
