@@ -10,9 +10,10 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 - `dply deploy` shows the plan, asks for approval and deploys.
 - `dply destroy` removes the app, its data and its environment variables.
 - `dply env` sets, lists and removes environment variables.
+- `dply rollback` returns to an earlier release without a rebuild.
 - `dply logs` shows, searches and follows what your app printed.
 
-The server, storage, variables and logs have been tested on real AWS. CloudFront and the per-function roles have not yet.
+The server, storage, variables, releases and logs have been tested on real AWS. CloudFront and the per-function roles have not yet, so `dply deploy` and `dply rollback` have not run from start to finish.
 
 Your app runs on Lambda behind CloudFront, with its files in a private S3 bucket. Nothing it creates has an hourly charge. AWS bills you directly for usage, storage and logs.
 
@@ -46,6 +47,19 @@ Values are encrypted in AWS Parameter Store, which has no extra charge at this s
 - Values are available during the build, and Next.js puts any variable starting with `NEXT_PUBLIC_` into code that visitors can read.
 - Next.js packages a local `.env` file with the server. Keep secrets in `dply env` instead.
 
+## Rollback
+
+```sh
+dply rollback                      # the release before the live one
+dply releases                      # list saved releases
+dply rollback 20261214090503       # a specific release, older or newer
+```
+
+Every successful deploy is saved in the app's private bucket, and the newest ten are kept. In testing, the switch took a little over a minute, not counting CloudFront.
+
+- **Variables go back too.** The command names the ones that will change. If you replaced a leaked or expired secret, set it again and deploy instead.
+- **Your database does not go back.** Make sure the older code still works with its current structure.
+
 ## Logs
 
 ```sh
@@ -74,8 +88,8 @@ Logs are kept for 14 days.
 ## Limits
 
 - Next.js 16.5 only. Other versions need `--allow-untested`.
-- No custom domains, rollback or streaming responses yet.
-- A deploy removes the previous build's files, so a browser tab left open may need a refresh.
+- No custom domains or streaming responses yet.
+- A deploy or rollback removes the other build's live files, so a browser tab left open may need a refresh.
 - macOS and Linux only.
 
 ## Development
