@@ -1,0 +1,132 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { z } from "zod";
+import { UserError } from "./errors.js";
+
+const fn = z.object({ handler: z.string(), bundle: z.string() });
+
+const outputSchema = z.object({
+  edgeFunctions: z.record(z.string(), z.unknown()),
+  origins: z.looseObject({
+    s3: z.object({
+      copy: z.array(z.object({ from: z.string(), to: z.string(), cached: z.boolean() })),
+    }),
+    default: fn.extend({ streaming: z.boolean() }),
+    imageOptimizer: fn,
+  }),
+  behaviors: z.array(z.object({ pattern: z.string(), origin: z.string().optional() })),
+  additionalProps: z.object({ initializationFunction: fn, revalidationFunction: fn }),
+});
+
+export type Origin = "s3" | "default" | "imageOptimizer";
+
+export interface Build {
+  id: string;
+  /** Path to a zip and the handler inside it. */
+  server: { zip: string; handler: string };
+  image: { zip: string; handler: string };
+  revalidate: { zip: string; handler: string };
+  seed: { zip: string; handler: string };
+  copy: { from: string; to: string; cached: boolean }[];
+  behaviors: { pattern: string; origin: Origin }[];
+}
+
+const KNOWN_ORIGINS = ["s3", "default", "imageOptimizer"];
+/** AWS default quota per distribution. */
+const MAX_BEHAVIORS = 75;
+
+export function parseOutput(json: unknown) {
+  const parsed = outputSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new UserError(
+      "The OpenNext build has a layout dply doesn't support yet.",
+      `Remove custom settings from open-next.config.ts. Details: ${z.prettifyError(parsed.error)}`,
+    );
+  }
+  const output = parsed.data;
+  const extraOrigin = Object.keys(output.origins).find((name) => !KNOWN_ORIGINS.includes(name));
+  if (Object.keys(output.edgeFunctions).length > 0 || extraOrigin) {
+    throw new UserError(
+      "Edge functions and split servers aren't supported yet.",
+      "Remove them from open-next.config.ts so the app builds as one server.",
+    );
+  }
+  if (output.origins.default.streaming) {
+    throw new UserError(
+      "Streaming responses aren't supported yet.",
+      "Remove the streaming wrapper from open-next.config.ts.",
+    );
+  }
+
+  const behaviors = output.behaviors
+    .filter((b) => b.pattern !== "*")
+    .map((b) => ({ pattern: b.pattern, origin: (b.origin ?? "default") as Origin }));
+  if (behaviors.length >= MAX_BEHAVIORS) {
+    throw new UserError(
+      `The public folder has too many top-level files for one CloudFront distribution (${behaviors.length}).`,
+      "Move files in public/ into a subfolder. A folder counts as one rule.",
+    );
+  }
+  return { ...output, behaviors };
+}
+
+/**
+ * The server's function URL is reachable from the internet. This wrapper turns
+ * away any request that did not come through our CloudFront distribution.
+ */
+export const GUARD = `import { createHash, timingSafeEqual } from "node:crypto";
+import { handler as app } from "./index.mjs";
+
+const digest = (value) => createHash("sha256").update(value).digest();
+const secret = process.env.DPLY_ORIGIN_SECRET;
+if (!secret) throw new Error("DPLY_ORIGIN_SECRET is not set");
+const expected = digest(secret);
+
+export const handler = async (event, context) => {
+  const given = event.headers?.["x-dply-origin"] ?? "";
+  if (!timingSafeEqual(digest(given), expected)) {
+    return { statusCode: 403, body: "Forbidden" };
+  }
+  delete event.headers["x-dply-origin"];
+  return app(event, context);
+};
+`;
+
+export function buildApp(dir: string, log: (line: string) => void): Build {
+  const openNext = join(dirname(createRequire(import.meta.url).resolve("@opennextjs/aws/package.json")), "dist/index.js");
+  const result = spawnSync(process.execPath, [openNext, "build"], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+  log(`${result.stdout}${result.stderr}`);
+  if (result.status !== 0) {
+    throw new UserError("The build failed.", "Read the build output above, fix the error and try again.");
+  }
+  return packageBuild(dir);
+}
+
+export function packageBuild(dir: string): Build {
+  const root = join(dir, ".open-next");
+  const output = parseOutput(JSON.parse(readFileSync(join(root, "open-next.output.json"), "utf8")));
+  const zips = join(root, "dply");
+  rmSync(zips, { recursive: true, force: true });
+  mkdirSync(zips, { recursive: true });
+
+  writeFileSync(join(dir, output.origins.default.bundle, "dply-guard.mjs"), GUARD);
+
+  const zip = (name: string, source: { bundle: string; handler: string }) => {
+    const file = join(zips, `${name}.zip`);
+    // -y keeps symlinks, which pnpm's node_modules layout depends on.
+    execFileSync("zip", ["-qryX", file, "."], { cwd: join(dir, source.bundle) });
+    return { zip: file, handler: source.handler };
+  };
+
+  return {
+    id: readFileSync(join(root, "assets/BUILD_ID"), "utf8").trim(),
+    server: { ...zip("server", output.origins.default), handler: "dply-guard.handler" },
+    image: zip("image", output.origins.imageOptimizer),
+    revalidate: zip("revalidate", output.additionalProps.revalidationFunction),
+    seed: zip("seed", output.additionalProps.initializationFunction),
+    copy: output.origins.s3.copy.map((c) => ({ ...c, from: join(dir, c.from) })),
+    behaviors: output.behaviors,
+  };
+}

@@ -1,0 +1,91 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as pulumi from "@pulumi/pulumi";
+import { beforeAll, expect, test } from "vitest";
+import type { Build } from "../src/build.js";
+
+interface Made {
+  type: string;
+  name: string;
+  inputs: Record<string, any>;
+}
+const made: Made[] = [];
+const find = (type: string, name: string) => made.find((r) => r.type === type && r.name === name)!.inputs;
+
+beforeAll(async () => {
+  await pulumi.runtime.setMocks({
+    newResource: ({ type, name, inputs }) => {
+      made.push({ type, name, inputs });
+      return {
+        id: `${name}-id`,
+        state: {
+          ...inputs,
+          arn: `arn:aws:test:::${type}/${name}`,
+          bucket: inputs.bucket ?? "bucket",
+          functionUrl: `https://${name}.lambda-url.example/`,
+          result: "secret",
+        },
+      };
+    },
+    call: ({ inputs }) => inputs,
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), "dply-site-"));
+  mkdirSync(join(dir, "_next/static"), { recursive: true });
+  writeFileSync(join(dir, "_next/static/app.js"), "");
+  writeFileSync(join(dir, "hello.txt"), "");
+  const code = { zip: join(dir, "hello.txt"), handler: "index.handler" };
+  const build: Build = {
+    id: "build-1",
+    server: code,
+    image: code,
+    revalidate: code,
+    seed: code,
+    copy: [{ from: dir, to: "_assets", cached: true }],
+    behaviors: [{ pattern: "_next/*", origin: "s3" }],
+  };
+  const { site } = await import("../src/aws/site.js");
+  site("demo", "us-east-1", build);
+  await new Promise((done) => setTimeout(done, 500));
+});
+
+test("the bucket is private and only this distribution can read public files", () => {
+  expect(find("aws:s3/bucketPublicAccessBlock:BucketPublicAccessBlock", "files")).toMatchObject({
+    blockPublicAcls: true,
+    blockPublicPolicy: true,
+    ignorePublicAcls: true,
+    restrictPublicBuckets: true,
+  });
+  const [statement] = JSON.parse(find("aws:s3/bucketPolicy:BucketPolicy", "files").policy).Statement;
+  expect(statement.Resource).toMatch(/\/_assets\/\*$/);
+  expect(statement.Condition.StringEquals["AWS:SourceArn"]).toContain("Distribution/cdn");
+});
+
+test("no role has wildcard permissions", () => {
+  const policies = made.filter((r) => r.type === "aws:iam/rolePolicy:RolePolicy");
+  expect(policies).toHaveLength(4);
+  for (const { inputs } of policies) {
+    for (const { Action, Resource } of JSON.parse(inputs.policy).Statement) {
+      for (const action of Action) expect(action).not.toContain("*");
+      for (const resource of Resource) expect(resource).toMatch(/^arn:/);
+    }
+  }
+});
+
+test("only the guarded server URL is open", () => {
+  expect(find("aws:lambda/functionUrl:FunctionUrl", "image").authorizationType).toBe("AWS_IAM");
+  const open = made.filter((r) => r.type === "aws:lambda/permission:Permission" && r.inputs.principal === "*");
+  expect(open.map((r) => r.name).sort()).toEqual(["server-invoke", "server-url"]);
+});
+
+test("hashed files are cached for a year and other files are rechecked", () => {
+  const type = "aws:s3/bucketObjectv2:BucketObjectv2";
+  expect(find(type, "_assets/_next/static/app.js").cacheControl).toContain("immutable");
+  expect(find(type, "_assets/hello.txt").cacheControl).toContain("max-age=0");
+});
+
+test("nothing with an hourly charge is created", () => {
+  const hourly = /natGateway|loadBalancer|vpc|eip|ecs|rds/i;
+  expect(made.filter((r) => hourly.test(r.type))).toEqual([]);
+});

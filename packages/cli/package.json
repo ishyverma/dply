@@ -1,0 +1,39 @@
+{
+  "name": "dply-cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": {
+    "dply": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "dev": "tsx src/index.ts",
+    "test": "vitest run",
+    "prove": "pnpm build && tsx scripts/prove.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cloudfront": "^3.1189.0",
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/client-ssm": "^3.1189.0",
+    "@aws-sdk/client-sts": "^3.1189.0",
+    "@clack/prompts": "^1.9.0",
+    "@opennextjs/aws": "4.3.0",
+    "@pulumi/aws": "^7.56.0",
+    "@pulumi/pulumi": "^3.280.0",
+    "@pulumi/random": "^4.21.6",
+    "mime": "^4.1.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

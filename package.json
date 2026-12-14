@@ -1,0 +1,12 @@
+{
+  "name": "dply-monorepo",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "build": "pnpm --filter dply-cli build",
+    "check": "pnpm --filter dply-cli check",
+    "test": "pnpm --filter dply-cli test"
+  }
+}

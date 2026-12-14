@@ -1,0 +1,337 @@
+import { readdirSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import * as aws from "@pulumi/aws";
+import * as pulumi from "@pulumi/pulumi";
+import * as random from "@pulumi/random";
+import mime from "mime";
+import type { Build, Origin } from "../build.js";
+
+// IDs of policies that AWS manages and publishes.
+const CACHING_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
+const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
+
+const LOG_DAYS = 14;
+
+/**
+ * Runs on every request. It separates cached HTML from React's navigation
+ * payloads, and passes on the real host because Lambda URLs need their own.
+ */
+export const VIEWER_REQUEST = `var crypto = require("crypto");
+function handler(event) {
+  var request = event.request;
+  var headers = request.headers;
+  var names = request.uri.startsWith("/_next/image")
+    ? ["accept"]
+    : ["rsc", "next-router-prefetch", "next-router-segment-prefetch", "next-router-state-tree", "next-url", "x-prerender-revalidate"];
+  var key = names.map(function (n) { return headers[n] ? headers[n].value : ""; }).join("|");
+  var preview = request.cookies["__prerender_bypass"];
+  if (preview) key += "|" + preview.value;
+  headers["x-open-next-cache-key"] = { value: crypto.createHash("md5").update(key).digest("hex") };
+  headers["x-forwarded-host"] = { value: headers.host.value };
+  return request;
+}`;
+
+function listFiles(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join("/"));
+}
+
+export function site(name: string, region: string, build: Build) {
+  const bucket = new aws.s3.Bucket("files", { bucketPrefix: `${name}-`, forceDestroy: true });
+  new aws.s3.BucketPublicAccessBlock("files", {
+    bucket: bucket.id,
+    blockPublicAcls: true,
+    blockPublicPolicy: true,
+    ignorePublicAcls: true,
+    restrictPublicBuckets: true,
+  });
+
+  const uploads = build.copy.flatMap(({ from, to, cached }) =>
+    listFiles(from).map((file) => {
+      const immutable = cached && file.startsWith("_next/");
+      return new aws.s3.BucketObjectv2(`${to}/${file}`, {
+        bucket: bucket.id,
+        key: `${to}/${file}`,
+        source: new pulumi.asset.FileAsset(join(from, file)),
+        contentType: mime.getType(file) ?? "application/octet-stream",
+        cacheControl: immutable
+          ? "public,max-age=31536000,immutable"
+          : "public,max-age=0,s-maxage=86400,stale-while-revalidate=8640",
+      });
+    }),
+  );
+
+  const tags = new aws.dynamodb.Table("cache-tags", {
+    billingMode: "PAY_PER_REQUEST",
+    hashKey: "tag",
+    rangeKey: "path",
+    attributes: [
+      { name: "tag", type: "S" },
+      { name: "path", type: "S" },
+      { name: "revalidatedAt", type: "N" },
+    ],
+    globalSecondaryIndexes: [
+      { name: "revalidate", hashKey: "path", rangeKey: "revalidatedAt", projectionType: "ALL" },
+    ],
+  });
+
+  const queue = new aws.sqs.Queue("revalidation", {
+    fifoQueue: true,
+    receiveWaitTimeSeconds: 20,
+    visibilityTimeoutSeconds: 30,
+    sqsManagedSseEnabled: true,
+  });
+
+  const lambda = (
+    id: string,
+    code: { zip: string; handler: string },
+    options: {
+      memory: number;
+      timeout: number;
+      env?: Record<string, pulumi.Input<string>>;
+      allow: { actions: string[]; resources: pulumi.Input<string>[] }[];
+    },
+  ) => {
+    const logs = new aws.cloudwatch.LogGroup(id, { namePrefix: `/dply/${name}/${id}-`, retentionInDays: LOG_DAYS });
+    const role = new aws.iam.Role(id, {
+      namePrefix: `${name}-`,
+      assumeRolePolicy: aws.iam.assumeRolePolicyForPrincipal({ Service: "lambda.amazonaws.com" }),
+    });
+    const policy = new aws.iam.RolePolicy(id, {
+      role: role.id,
+      policy: pulumi.jsonStringify({
+        Version: "2012-10-17",
+        Statement: [
+          { actions: ["logs:CreateLogStream", "logs:PutLogEvents"], resources: [pulumi.interpolate`${logs.arn}:*`] },
+          ...options.allow,
+        ].map(({ actions, resources }) => ({ Effect: "Allow", Action: actions, Resource: resources })),
+      }),
+    });
+    return new aws.lambda.Function(
+      id,
+      {
+        runtime: "nodejs24.x",
+        architectures: ["arm64"],
+        role: role.arn,
+        handler: code.handler,
+        code: new pulumi.asset.FileArchive(code.zip),
+        memorySize: options.memory,
+        timeout: options.timeout,
+        environment: { variables: options.env ?? {} },
+        loggingConfig: { logFormat: "Text", logGroup: logs.name },
+      },
+      { dependsOn: [policy] },
+    );
+  };
+
+  const originSecret = new random.RandomPassword("origin-secret", { length: 48, special: false });
+
+  const server = lambda("server", build.server, {
+    memory: 1024,
+    timeout: 30,
+    env: {
+      CACHE_BUCKET_NAME: bucket.bucket,
+      CACHE_BUCKET_KEY_PREFIX: "_cache",
+      CACHE_BUCKET_REGION: region,
+      CACHE_DYNAMO_TABLE: tags.name,
+      REVALIDATION_QUEUE_URL: queue.url,
+      REVALIDATION_QUEUE_REGION: region,
+      DPLY_ORIGIN_SECRET: originSecret.result,
+    },
+    allow: [
+      {
+        actions: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+        resources: [pulumi.interpolate`${bucket.arn}/_cache/*`],
+      },
+      { actions: ["s3:ListBucket"], resources: [bucket.arn] },
+      { actions: ["sqs:SendMessage"], resources: [queue.arn] },
+      {
+        actions: ["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:BatchWriteItem"],
+        resources: [tags.arn, pulumi.interpolate`${tags.arn}/index/*`],
+      },
+    ],
+  });
+
+  const image = lambda("image", build.image, {
+    memory: 1536,
+    timeout: 25,
+    env: { BUCKET_NAME: bucket.bucket, BUCKET_KEY_PREFIX: "_assets" },
+    allow: [{ actions: ["s3:GetObject"], resources: [pulumi.interpolate`${bucket.arn}/_assets/*`] }],
+  });
+
+  const revalidate = lambda("revalidate", build.revalidate, {
+    memory: 256,
+    timeout: 30,
+    allow: [
+      { actions: ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], resources: [queue.arn] },
+    ],
+  });
+  new aws.lambda.EventSourceMapping("revalidate", {
+    eventSourceArn: queue.arn,
+    functionName: revalidate.arn,
+    batchSize: 5,
+  });
+
+  const seed = lambda("seed", build.seed, {
+    memory: 256,
+    timeout: 900,
+    env: { CACHE_DYNAMO_TABLE: tags.name },
+    allow: [{ actions: ["dynamodb:BatchWriteItem", "dynamodb:PutItem", "dynamodb:DescribeTable"], resources: [tags.arn] }],
+  });
+  new aws.lambda.Invocation("seed", {
+    functionName: seed.name,
+    input: JSON.stringify({ RequestType: "Create" }),
+    triggers: { build: build.id },
+  });
+
+  const serverUrl = new aws.lambda.FunctionUrl("server", { functionName: server.name, authorizationType: "NONE" });
+  const imageUrl = new aws.lambda.FunctionUrl("image", { functionName: image.name, authorizationType: "AWS_IAM" });
+
+  // Reachable by anyone, but dply-guard rejects requests without the secret.
+  new aws.lambda.Permission("server-url", {
+    function: server.name,
+    action: "lambda:InvokeFunctionUrl",
+    principal: "*",
+    functionUrlAuthType: "NONE",
+  });
+  new aws.lambda.Permission("server-invoke", {
+    function: server.name,
+    action: "lambda:InvokeFunction",
+    principal: "*",
+    invokedViaFunctionUrl: true,
+  });
+
+  const accessControl = (id: string, type: "s3" | "lambda") =>
+    new aws.cloudfront.OriginAccessControl(id, {
+      name: pulumi.interpolate`${bucket.bucket}-${id}`,
+      originAccessControlOriginType: type,
+      signingBehavior: "always",
+      signingProtocol: "sigv4",
+    });
+  const filesAccess = accessControl("files", "s3");
+  const imageAccess = accessControl("image", "lambda");
+
+  const viewerRequest = new aws.cloudfront.Function("viewer-request", {
+    runtime: "cloudfront-js-2.0",
+    code: VIEWER_REQUEST,
+  });
+
+  const pageCache = new aws.cloudfront.CachePolicy("pages", {
+    minTtl: 0,
+    defaultTtl: 0,
+    maxTtl: 31536000,
+    parametersInCacheKeyAndForwardedToOrigin: {
+      cookiesConfig: { cookieBehavior: "none" },
+      headersConfig: {
+        headerBehavior: "whitelist",
+        headers: { items: ["x-open-next-cache-key", "x-forwarded-host"] },
+      },
+      queryStringsConfig: { queryStringBehavior: "all" },
+      enableAcceptEncodingBrotli: true,
+      enableAcceptEncodingGzip: true,
+    },
+  });
+
+  const behavior = (origin: Origin) => ({
+    targetOriginId: origin,
+    viewerProtocolPolicy: "redirect-to-https",
+    compress: true,
+    ...(origin === "s3"
+      ? {
+          allowedMethods: ["GET", "HEAD"],
+          cachedMethods: ["GET", "HEAD"],
+          cachePolicyId: CACHING_OPTIMIZED,
+        }
+      : {
+          allowedMethods:
+            origin === "default"
+              ? ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+              : ["GET", "HEAD"],
+          cachedMethods: ["GET", "HEAD"],
+          cachePolicyId: pageCache.id,
+          originRequestPolicyId: ALL_VIEWER_EXCEPT_HOST,
+          functionAssociations: [{ eventType: "viewer-request", functionArn: viewerRequest.arn }],
+        }),
+  });
+
+  const host = (url: pulumi.Output<string>) => url.apply((value) => new URL(value).hostname);
+  const lambdaOrigin = {
+    httpPort: 80,
+    httpsPort: 443,
+    originProtocolPolicy: "https-only",
+    originSslProtocols: ["TLSv1.2"],
+    originReadTimeout: 30,
+  };
+
+  const cdn = new aws.cloudfront.Distribution(
+    "cdn",
+    {
+      enabled: true,
+      comment: `dply: ${name}`,
+      httpVersion: "http2and3",
+      isIpv6Enabled: true,
+      priceClass: "PriceClass_100",
+      origins: [
+        {
+          originId: "s3",
+          domainName: bucket.bucketRegionalDomainName,
+          originPath: "/_assets",
+          originAccessControlId: filesAccess.id,
+        },
+        {
+          originId: "default",
+          domainName: host(serverUrl.functionUrl),
+          customOriginConfig: lambdaOrigin,
+          customHeaders: [{ name: "x-dply-origin", value: originSecret.result }],
+        },
+        {
+          originId: "imageOptimizer",
+          domainName: host(imageUrl.functionUrl),
+          customOriginConfig: lambdaOrigin,
+          originAccessControlId: imageAccess.id,
+        },
+      ],
+      defaultCacheBehavior: behavior("default"),
+      orderedCacheBehaviors: build.behaviors.map(({ pattern, origin }) => ({
+        pathPattern: pattern,
+        ...behavior(origin),
+      })),
+      restrictions: { geoRestriction: { restrictionType: "none" } },
+      viewerCertificate: { cloudfrontDefaultCertificate: true },
+    },
+    { dependsOn: uploads },
+  );
+
+  new aws.s3.BucketPolicy("files", {
+    bucket: bucket.id,
+    policy: pulumi.jsonStringify({
+      Version: "2012-10-17",
+      Statement: [
+        {
+          Effect: "Allow",
+          Principal: { Service: "cloudfront.amazonaws.com" },
+          Action: "s3:GetObject",
+          Resource: pulumi.interpolate`${bucket.arn}/_assets/*`,
+          Condition: { StringEquals: { "AWS:SourceArn": cdn.arn } },
+        },
+      ],
+    }),
+  });
+
+  new aws.lambda.Permission("image-url", {
+    function: image.name,
+    action: "lambda:InvokeFunctionUrl",
+    principal: "cloudfront.amazonaws.com",
+    sourceArn: cdn.arn,
+  });
+  new aws.lambda.Permission("image-invoke", {
+    function: image.name,
+    action: "lambda:InvokeFunction",
+    principal: "cloudfront.amazonaws.com",
+    sourceArn: cdn.arn,
+    invokedViaFunctionUrl: true,
+  });
+
+  return { url: pulumi.interpolate`https://${cdn.domainName}`, distributionId: cdn.id, serverUrl: serverUrl.functionUrl };
+}

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.next/
+.open-next/
+.dply/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
