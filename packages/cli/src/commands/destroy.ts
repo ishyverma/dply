@@ -11,9 +11,13 @@ export async function destroy({ scope, account, region, yes }: Target): Promise<
   const { name } = scope;
   const label = resourcePrefix(scope);
   const state = await findState(account, region, kindOf(scope));
+  // A pull request can close before its first deploy finishes.
+  const nothing = () => outro("There is no preview to remove.");
+  if (!state && scope.stage !== PRODUCTION) return nothing();
   if (!state) throw new UserError(`Nothing is deployed in ${region}.`, "Check --region and your AWS account.");
   const stack = await openStack({ scope, account, region, state, program: async () => ({}) });
   const resources = (await stack.exportStack()).deployment.resources?.length ?? 0;
+  if (resources === 0 && scope.stage !== PRODUCTION) return nothing();
   if (resources === 0) {
     throw new UserError(`No app named "${name}" is deployed in ${region}.`, "Check --name and --region.");
   }

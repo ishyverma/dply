@@ -218,6 +218,9 @@ importers:
       '@aws-sdk/client-cloudwatch-logs':
         specifier: ^3.1189.0
         version: 3.1189.0
+      '@aws-sdk/client-iam':
+        specifier: ^3.1189.0
+        version: 3.1189.0
       '@aws-sdk/client-s3':
         specifier: ^3.1189.0
         version: 3.1189.0
@@ -367,6 +370,10 @@ packages:
 
   '@aws-sdk/client-dynamodb@3.984.0':
     resolution: {integrity: sha512-8/Oft9MWQtbG6p9f8eY5fsKC2CcO5YVDlwive8eUYS9mEbgnyQxm68OyH26WvsSTykQ9QkIbR+fOG56RsIBODw==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-iam@3.1189.0':
+    resolution: {integrity: sha512-1wXVEaW25CTAzlLRYN1CzimsvQSLHFuaLPvrEDXSLFs5n4c2uO50ez7tLHJivjTVPl0Do8j6ksMcHkdLyf35Og==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-lambda@3.984.0':
@@ -2796,6 +2803,17 @@ snapshots:
       '@smithy/util-retry': 4.6.2
       '@smithy/util-utf8': 4.5.2
       '@smithy/util-waiter': 4.6.2
+      tslib: 2.9.1
+
+  '@aws-sdk/client-iam@3.1189.0':
+    dependencies:
+      '@aws-sdk/core': 3.981.4
+      '@aws-sdk/credential-provider-node': 3.972.102
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.42.1
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.21.0
       tslib: 2.9.1
 
   '@aws-sdk/client-lambda@3.984.0':

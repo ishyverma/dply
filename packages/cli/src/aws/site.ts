@@ -36,6 +36,7 @@ function handler(event) {
 }`;
 
 interface ExistingResources {
+  boundaryArn?: string;
   roleArn?: string;
   bucketName?: string;
 }
@@ -51,8 +52,15 @@ function listFiles(dir: string): string[] {
     .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join("/"));
 }
 
-export function site(scope: Scope, region: string, build: Build, env: string, domains: Domains = { names: [] }) {
-  return cdn(scope, build, server(scope, region, build, env), domains);
+export interface SiteOptions {
+  domains?: Domains;
+  /** The most the functions may do. See permissions.ts. */
+  boundaryArn?: string;
+}
+
+export function site(scope: Scope, region: string, build: Build, env: string, options: SiteOptions = {}) {
+  const backend = server(scope, region, build, env, { boundaryArn: options.boundaryArn });
+  return cdn(scope, build, backend, options.domains ?? { names: [] });
 }
 
 /**
@@ -115,6 +123,7 @@ export function server(scope: Scope, region: string, build: Build, env: string, 
 
   const createRole = (id: string, allow: Allow[]) => {
     const role = new aws.iam.Role(id, {
+      permissionsBoundary: options.boundaryArn,
       namePrefix: `${prefix}-`,
       assumeRolePolicy: aws.iam.assumeRolePolicyForPrincipal({ Service: "lambda.amazonaws.com" }),
     });

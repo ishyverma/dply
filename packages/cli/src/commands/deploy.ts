@@ -1,15 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { appendFileSync, rmSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
 import { confirm, isCancel, log, outro, spinner } from "@clack/prompts";
 import type { OutputMap, Stack } from "@pulumi/pulumi/automation/index.js";
 import type { App } from "../app.js";
+import { findBoundary } from "../aws/access.js";
 import { readDomains, type Domains } from "../aws/domains.js";
 import { listEnv, pinEnv } from "../aws/env.js";
 import { fetchPrices } from "../aws/prices.js";
 import { KEEP, newReleaseId, ReleaseStore, type Release } from "../aws/releases.js";
-import { site } from "../aws/site.js";
+import { site, type SiteOptions } from "../aws/site.js";
 import { openStack, temporaryState } from "../aws/stack.js";
 import { createState, findState } from "../aws/state.js";
 import { buildApp, sizeOf, type Build } from "../build.js";
@@ -42,8 +43,9 @@ export async function deploy({ app, scope, account, region, yes }: Target, planO
 
   const release: Release = { format: 1, id: newReleaseId(), env: pinEnv(env), note: describeCommit(app.dir) };
   const domains = scope.stage === PRODUCTION ? await readDomains(app.name, region) : { names: [] };
+  const boundaryArn = await findBoundary(scope, region);
   const saved = await findState(account, region, kindOf(scope));
-  const target = { scope, account, region, program: program(scope, region, build, release, domains) };
+  const target = { scope, account, region, program: program(scope, region, build, release, { domains, boundaryArn }) };
 
   const planning = spinner();
   planning.start("Planning");
@@ -68,6 +70,7 @@ export async function deploy({ app, scope, account, region, yes }: Target, planO
 
   const stack = saved ? planStack : await openStack({ ...target, state: await createState(account, region, kindOf(scope)) });
   const outputs = await apply(stack, region, "Deploying. The first time takes several minutes", "Deployed");
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `url=${outputs.url!.value}\n`);
   // A preview is replaced by the next push, so there is nothing to roll back to.
   if (scope.stage !== PRODUCTION) return outro(outputs.url!.value);
   try {
@@ -80,8 +83,8 @@ export async function deploy({ app, scope, account, region, yes }: Target, planO
   outro(outputs.url!.value);
 }
 
-export function program(scope: Scope, region: string, build: Build, release: Release, domains: Domains) {
-  return async () => ({ ...site(scope, region, build, release.env, domains), release: release.id });
+export function program(scope: Scope, region: string, build: Build, release: Release, options: SiteOptions) {
+  return async () => ({ ...site(scope, region, build, release.env, options), release: release.id });
 }
 
 /** Deploys a saved build again, for a rollback or a settings change. */
@@ -102,7 +105,7 @@ export async function applySaved(
       account,
       region,
       state,
-      program: program(scope, region, build, release, domains),
+      program: program(scope, region, build, release, { domains, boundaryArn: await findBoundary(scope, region) }),
     });
     return await apply(stack, region, doing, done);
   } finally {

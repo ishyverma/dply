@@ -22,6 +22,8 @@ export function temporaryState(): State {
 
 export async function openStack(input: {
   scope: Scope;
+  /** Defaults to the app's own project. */
+  project?: string;
   account: string;
   region: string;
   state: State;
@@ -29,13 +31,14 @@ export async function openStack(input: {
   config?: Record<string, string>;
 }): Promise<Stack> {
   const { name, stage } = input.scope;
+  const project = input.project ?? `dply-${name}`;
   const stack = await LocalWorkspace.createOrSelectStack(
-    { stackName: stage, projectName: `dply-${name}`, program: input.program },
+    { stackName: stage, projectName: project, program: input.program },
     {
       pulumiCommand: await pulumiCommand(),
       envVars: { PULUMI_CONFIG_PASSPHRASE: input.state.passphrase, PULUMI_SKIP_UPDATE_CHECK: "true" },
       projectSettings: {
-        name: `dply-${name}`,
+        name: project,
         runtime: "nodejs",
         backend: { url: input.state.backendUrl },
       },

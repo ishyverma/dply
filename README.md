@@ -139,6 +139,7 @@ Logs are kept for 14 days.
 
 - Next.js 16.5 only. Other versions need `--allow-untested`.
 - No streaming responses yet.
+- `dply github setup` isn't ready to use. It creates the AWS access, but the GitHub Action it points to hasn't been added yet.
 - No redirects between domains, such as from `example.com` to `www.example.com`.
 - A deploy or rollback removes the other build's live files, so a browser tab left open may need a refresh.
 - macOS and Linux only.

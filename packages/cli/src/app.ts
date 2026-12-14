@@ -9,7 +9,6 @@ const TESTED_NEXT = ["16.5"];
 export interface App {
   dir: string;
   name: string;
-  nextVersion: string;
 }
 
 /** Short enough that generated AWS names stay inside the 63-character bucket limit. */
@@ -35,12 +34,17 @@ export function isTestedNext(version: string): boolean {
   return TESTED_NEXT.includes(version.split(".").slice(0, 2).join("."));
 }
 
-export function loadApp(input: { dir: string; name?: string; allowUntested?: boolean }): App {
+export function loadApp(input: { dir: string; name?: string; allowUntested?: boolean; building: boolean }): App {
   const dir = resolve(input.dir);
   const packagePath = join(dir, "package.json");
   if (!existsSync(packagePath)) {
     throw new UserError(`No package.json in ${dir}.`, "Run this inside a Next.js project, or pass its folder.");
   }
+
+  const pkg = JSON.parse(readFileSync(packagePath, "utf8")) as { name?: string };
+  const app = { dir, name: toAppName(input.name ?? pkg.name ?? "") };
+  // Other commands work before the dependencies are installed.
+  if (!input.building) return app;
 
   let nextVersion: string;
   try {
@@ -55,6 +59,5 @@ export function loadApp(input: { dir: string; name?: string; allowUntested?: boo
     );
   }
 
-  const pkg = JSON.parse(readFileSync(packagePath, "utf8")) as { name?: string };
-  return { dir, name: toAppName(input.name ?? pkg.name ?? ""), nextVersion };
+  return app;
 }

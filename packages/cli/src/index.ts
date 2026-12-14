@@ -7,6 +7,7 @@ import { deploy } from "./commands/deploy.js";
 import { destroy } from "./commands/destroy.js";
 import { domain } from "./commands/domain.js";
 import { env } from "./commands/env.js";
+import { github } from "./commands/github.js";
 import { logs } from "./commands/logs.js";
 import { releases } from "./commands/releases.js";
 import { rollback } from "./commands/rollback.js";
@@ -28,6 +29,8 @@ Commands
   releases   List saved releases
   domain     Use your own domain name:
                domain, domain add NAME, domain remove NAME
+  github     Deploy on every push, with a preview for each pull request:
+               github setup, github remove
   logs       Show what your app printed
 
 Options
@@ -35,6 +38,7 @@ Options
   --name <name>       App name (default: the name in package.json)
   --pr <number>       Use the preview for this pull request
   --preview           With env: the variables that all previews share
+  --repo <owner/name> With github: the repository (default: this project's)
   --region <region>   AWS region (default: AWS_REGION or us-east-1)
   --yes               Skip the approval question
   --allow-untested    Allow a Next.js version we haven't tested
@@ -50,6 +54,7 @@ async function main() {
       dir: { type: "string", default: "." },
       name: { type: "string" },
       pr: { type: "string" },
+      repo: { type: "string" },
       preview: { type: "boolean", default: false },
       region: { type: "string" },
       yes: { type: "boolean", default: false },
@@ -62,14 +67,14 @@ async function main() {
   });
   const [command, ...rest] = positionals;
   if (values.help || !command) return console.log(HELP);
-  if (!["plan", "deploy", "destroy", "env", "logs", "releases", "rollback", "domain"].includes(command)) {
+  if (!["plan", "deploy", "destroy", "env", "logs", "releases", "rollback", "domain", "github"].includes(command)) {
     throw new UserError(`Unknown command "${command}".`, "Run `dply --help` to see the commands.");
   }
-  const extra = command === "env" || command === "domain" ? undefined : rest[command === "rollback" ? 1 : 0];
+  const extra = ["env", "domain", "github"].includes(command) ? undefined : rest[command === "rollback" ? 1 : 0];
   if (extra !== undefined) {
     throw new UserError(`Unexpected "${extra}".`, "To choose a project folder, use --dir.");
   }
-  const changes = ["deploy", "destroy", "rollback"].includes(command) || (command === "domain" && rest.length > 0);
+  const changes = ["deploy", "destroy", "rollback"].includes(command) || ["domain", "github"].includes(command) && rest.length > 0;
   if (!values.yes && changes && !process.stdin.isTTY) {
     throw new UserError("This command needs your approval.", "Run it in a terminal, or pass --yes.");
   }
@@ -78,7 +83,8 @@ async function main() {
   const app = loadApp({
     dir: values.dir,
     name: values.name,
-    allowUntested: values["allow-untested"] || !["plan", "deploy"].includes(command),
+    allowUntested: values["allow-untested"],
+    building: ["plan", "deploy"].includes(command),
   });
   if (values.pr !== undefined && !["plan", "deploy", "destroy", "logs"].includes(command)) {
     throw new UserError(`\`dply ${command}\` doesn't work on one preview.`, command === "env" ? "Use --preview. All previews share variables." : "Leave out --pr.");
@@ -97,6 +103,7 @@ async function main() {
 
   const target = { app, scope, account, region, yes: values.yes };
   if (command === "env") return env(scope, region, rest);
+  if (command === "github") return github(target, rest, values.repo);
   if (command === "domain") return domain(target, rest);
   if (command === "releases") return releases(target);
   if (command === "rollback") return rollback(target, rest[0]);
@@ -111,4 +118,6 @@ main().catch((error: unknown) => {
     log.error(error instanceof Error ? error.message : String(error));
   }
   process.exitCode = 1;
+  // A progress spinner that was running keeps Node alive. The wait lets the message print.
+  setTimeout(() => process.exit(), 200).unref();
 });

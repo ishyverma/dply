@@ -90,6 +90,7 @@ export async function createState(account: string, region: string, kind: Kind): 
   return { backendUrl: backendUrl(bucket, region), passphrase };
 }
 
+export const stateKeyName = (kind: Kind) => KEY_NAMES[kind];
 export const stateBucket = (account: string, region: string, kind: Kind) => `${BUCKETS[kind]}-${account}-${region}`;
 const backendUrl = (bucket: string, region: string) => 
   `s3://${bucket}?region=${region}${customEndpoint ? "&s3ForcePathStyle=true" : ""}`;

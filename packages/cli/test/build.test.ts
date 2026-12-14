@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, test } from "vitest";
-import { GUARD, openNextPath, parseOutput } from "../src/build.js";
+import { GUARD, openNextPath, parseOutput, withoutCredentials } from "../src/build.js";
 
 const fn = { handler: "index.handler", bundle: ".open-next/x" };
 const valid = () => ({
@@ -19,6 +19,11 @@ const valid = () => ({
     { pattern: "_next/*", origin: "s3" },
   ],
   additionalProps: { initializationFunction: fn, revalidationFunction: fn },
+});
+
+test("builds can't see cloud credentials", () => {
+  const env = { PATH: "/bin", AWS_REGION: "us-east-1", AWS_SECRET_ACCESS_KEY: "x", AWS_SESSION_TOKEN: "x", GITHUB_TOKEN: "x", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "x" };
+  expect(withoutCredentials(env)).toEqual({ PATH: "/bin", AWS_REGION: "us-east-1" });
 });
 
 test("the OpenNext command can be found", () => {

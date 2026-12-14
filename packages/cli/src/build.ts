@@ -121,10 +121,16 @@ export const handler = async (event, context) => {
 /** The package maps every import into its dist folder, so this is its command-line entry. */
 export const openNextPath = () => createRequire(import.meta.url).resolve("@opennextjs/aws/index.js");
 
+/** A build runs code from every dependency, and none of it needs to reach AWS or GitHub. */
+export function withoutCredentials(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const secret = /^(AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY|SESSION_TOKEN|PROFILE)|ACTIONS_ID_TOKEN_REQUEST_(URL|TOKEN)|GITHUB_TOKEN|GH_TOKEN)$/;
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !secret.test(name)));
+}
+
 export function buildApp(dir: string, env: Record<string, string>, log: (line: string) => void): Build {
   const result = spawnSync(process.execPath, [openNextPath(), "build"], {
     cwd: dir,
-    env: { ...process.env, ...env },
+    env: { ...withoutCredentials(process.env), ...env },
     encoding: "utf8",
     maxBuffer: 64 << 20,
   });
