@@ -56,6 +56,13 @@ pnpm test
 pnpm --filter dply-cli prove -- --runs 1   # deploys to real AWS, then removes it
 ```
 
+AWS Academy labs can't create CloudFront distributions or IAM roles, so `dply deploy` doesn't work there. You can still test everything else with the lab's own role:
+
+```sh
+cd packages/cli
+pnpm tsx scripts/prove-server.ts --role-arn arn:aws:iam::<account>:role/LabRole
+```
+
 ## Licence
 
 [Apache-2.0](LICENSE)

@@ -1,9 +1,9 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, test } from "vitest";
-import { GUARD, parseOutput } from "../src/build.js";
+import { GUARD, openNextPath, parseOutput } from "../src/build.js";
 
 const fn = { handler: "index.handler", bundle: ".open-next/x" };
 const valid = () => ({
@@ -19,6 +19,10 @@ const valid = () => ({
     { pattern: "_next/*", origin: "s3" },
   ],
   additionalProps: { initializationFunction: fn, revalidationFunction: fn },
+});
+
+test("the OpenNext command can be found", () => {
+  expect(existsSync(openNextPath())).toBe(true);
 });
 
 describe("parseOutput", () => {

@@ -1,0 +1,108 @@
+/**
+ * Deploys, checks and removes everything except CloudFront, for accounts that
+ * can't create CloudFront distributions or IAM roles (such as AWS Academy labs).
+ * It can't check the CDN, the per-function roles or creating the file bucket.
+ * Use prove.ts for those. Runs in us-east-1.
+ * Run: tsx scripts/prove-server.ts --role-arn <existing Lambda role>
+ */
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import {
+  CreateBucketCommand,
+  DeleteBucketCommand,
+  DeleteObjectsCommand,
+  ListObjectsV2Command,
+  S3Client,
+} from "@aws-sdk/client-s3";
+import { server } from "../src/aws/site.js";
+import { openStack } from "../src/aws/stack.js";
+import { createState, getAccount } from "../src/aws/state.js";
+import { buildApp } from "../src/build.js";
+
+const { values } = parseArgs({
+  options: { "role-arn": { type: "string" } },
+});
+const roleArn = values["role-arn"];
+if (!roleArn) throw new Error("Pass --role-arn with a role that Lambda can use.");
+
+const region = "us-east-1";
+const name = "dply-prove";
+const dir = resolve(import.meta.dirname, "../../../examples/nextjs");
+const account = await getAccount(region);
+let output = "";
+const build = buildApp(dir, (line) => (output = line));
+// Labs block a setting Pulumi reads on new buckets, so this script makes its own.
+const s3 = new S3Client({ region });
+const bucketName = `${name}-${randomBytes(6).toString("hex")}`;
+const stack = await openStack({
+  name,
+  account,
+  region,
+  state: await createState(account, region),
+  program: async () => {
+    const { serverUrl, imageUrl, originSecret } = server(name, region, build, { roleArn, bucketName });
+    return { serverUrl, imageUrl, originSecret };
+  },
+});
+
+let failed = 0;
+function expect(condition: boolean, message: string, detail?: unknown) {
+  console.log(`  ${condition ? "ok" : "FAILED"}: ${message}${condition || detail === undefined ? "" : ` (${detail})`}`);
+  if (!condition) failed++;
+}
+
+const onOutput = (text: string) => process.stdout.write(text);
+try {
+  await s3.send(new CreateBucketCommand({ Bucket: bucketName }));
+  console.time("deploy");
+  const { outputs } = await stack.up({ onOutput, color: "never" });
+  console.timeEnd("deploy");
+
+  const url: string = outputs.serverUrl!.value;
+  const headers = { "x-dply-origin": outputs.originSecret!.value as string, "x-forwarded-host": "app.example" };
+  const get = (path: string, extra = {}) => fetch(new URL(path, url), { headers: { ...headers, ...extra } });
+
+  const direct = await fetch(url);
+  expect(direct.status === 403, "requests that skip CloudFront are rejected", direct.status);
+  const home = await get("/");
+  const html = await home.text();
+  expect(home.status === 200 && html.includes("It works"), "the home page loads", `${home.status} ${html.slice(0, 200)}`);
+  expect(html.includes("app.example"), "the app sees its public host name");
+  const echo = await fetch(new URL("/api/echo", url), { method: "POST", headers, body: '{"a":1}' });
+  expect((await echo.text()) === '{"received":{"a":1}}', "POST requests reach the app", echo.status);
+  const image = await fetch(outputs.imageUrl!.value);
+  expect(image.status === 403, "the image function rejects unsigned requests", image.status);
+  const file = await fetch(`https://${bucketName}.s3.${region}.amazonaws.com/_assets/hello.txt`);
+  expect(file.status === 403, "the file bucket is private", file.status);
+
+  // CloudFront would route this call. Here we make it ourselves.
+  const rendered = async (extra = {}) =>
+    (await (await get("/isr", extra)).text()).match(/\d{4}-\d\d-\d\dT[\d:.]+Z/)?.[0];
+  const before = await rendered();
+  const manifest = JSON.parse(readFileSync(resolve(dir, ".next/prerender-manifest.json"), "utf8"));
+  await rendered({ "x-prerender-revalidate": manifest.preview.previewModeId });
+  const after = await rendered();
+  expect(before !== undefined && before !== after, "a refreshed page is saved and served", `${before} ${after}`);
+
+  console.time("no-change deploy");
+  const again = await stack.up();
+  console.timeEnd("no-change deploy");
+  const changes = again.summary.resourceChanges;
+  expect(!changes?.create && !changes?.update && !changes?.delete, "deploying again changes nothing", JSON.stringify(changes));
+} catch (error) {
+  failed++;
+  console.error(output.slice(-2000), error);
+} finally {
+  console.time("remove");
+  await stack.destroy({ remove: true });
+  const { Contents = [] } = await s3.send(new ListObjectsV2Command({ Bucket: bucketName }));
+  if (Contents.length > 0) {
+    const Objects = Contents.map(({ Key }) => ({ Key }));
+    await s3.send(new DeleteObjectsCommand({ Bucket: bucketName, Delete: { Objects } }));
+  }
+  await s3.send(new DeleteBucketCommand({ Bucket: bucketName }));
+  console.timeEnd("remove");
+}
+process.exit(failed ? 1 : 0);

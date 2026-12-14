@@ -31,6 +31,16 @@ function handler(event) {
   return request;
 }`;
 
+interface ExistingResources {
+  roleArn?: string;
+  bucketName?: string;
+}
+
+interface Allow {
+  actions: string[];
+  resources: pulumi.Input<string>[];
+}
+
 function listFiles(dir: string): string[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -38,7 +48,22 @@ function listFiles(dir: string): string[] {
 }
 
 export function site(name: string, region: string, build: Build) {
-  const bucket = new aws.s3.Bucket("files", { bucketPrefix: `${name}-`, forceDestroy: true });
+  return cdn(name, build, server(name, region, build));
+}
+
+/**
+ * Storage and functions. Each function gets its own narrow role, unless the
+ * account restricts that and existing resources are given.
+ */
+export function server(name: string, region: string, build: Build, options: ExistingResources = {}) {
+  const bucket = options.bucketName
+    ? {
+        id: options.bucketName,
+        bucket: options.bucketName,
+        arn: `arn:aws:s3:::${options.bucketName}`,
+        bucketRegionalDomainName: `${options.bucketName}.s3.${region}.amazonaws.com`,
+      }
+    : new aws.s3.Bucket("files", { bucketPrefix: `${name}-`, forceDestroy: true });
   new aws.s3.BucketPublicAccessBlock("files", {
     bucket: bucket.id,
     blockPublicAcls: true,
@@ -83,17 +108,7 @@ export function site(name: string, region: string, build: Build) {
     sqsManagedSseEnabled: true,
   });
 
-  const lambda = (
-    id: string,
-    code: { zip: string; handler: string },
-    options: {
-      memory: number;
-      timeout: number;
-      env?: Record<string, pulumi.Input<string>>;
-      allow: { actions: string[]; resources: pulumi.Input<string>[] }[];
-    },
-  ) => {
-    const logs = new aws.cloudwatch.LogGroup(id, { namePrefix: `/dply/${name}/${id}-`, retentionInDays: LOG_DAYS });
+  const createRole = (id: string, allow: Allow[]) => {
     const role = new aws.iam.Role(id, {
       namePrefix: `${name}-`,
       assumeRolePolicy: aws.iam.assumeRolePolicyForPrincipal({ Service: "lambda.amazonaws.com" }),
@@ -102,32 +117,49 @@ export function site(name: string, region: string, build: Build) {
       role: role.id,
       policy: pulumi.jsonStringify({
         Version: "2012-10-17",
-        Statement: [
-          { actions: ["logs:CreateLogStream", "logs:PutLogEvents"], resources: [pulumi.interpolate`${logs.arn}:*`] },
-          ...options.allow,
-        ].map(({ actions, resources }) => ({ Effect: "Allow", Action: actions, Resource: resources })),
+        Statement: allow.map(({ actions, resources }) => ({ Effect: "Allow", Action: actions, Resource: resources })),
       }),
     });
+    return { arn: role.arn, ready: [policy] };
+  };
+
+  const lambda = (
+    id: string,
+    code: { zip: string; handler: string },
+    settings: {
+      memory: number;
+      timeout: number;
+      env?: Record<string, pulumi.Input<string>>;
+      allow: Allow[];
+    },
+  ) => {
+    const logs = new aws.cloudwatch.LogGroup(id, { namePrefix: `/dply/${name}/${id}-`, retentionInDays: LOG_DAYS });
+    const { arn: role, ready } = options.roleArn
+      ? { arn: options.roleArn, ready: [] }
+      : createRole(id, [
+          { actions: ["logs:CreateLogStream", "logs:PutLogEvents"], resources: [pulumi.interpolate`${logs.arn}:*`] },
+          ...settings.allow,
+        ]);
     return new aws.lambda.Function(
       id,
       {
         runtime: "nodejs24.x",
         architectures: ["arm64"],
-        role: role.arn,
+        role,
         handler: code.handler,
         code: new pulumi.asset.FileArchive(code.zip),
-        memorySize: options.memory,
-        timeout: options.timeout,
-        environment: { variables: options.env ?? {} },
+        memorySize: settings.memory,
+        timeout: settings.timeout,
+        environment: { variables: settings.env ?? {} },
         loggingConfig: { logFormat: "Text", logGroup: logs.name },
       },
-      { dependsOn: [policy] },
+      { dependsOn: ready },
     );
   };
 
   const originSecret = new random.RandomPassword("origin-secret", { length: 48, special: false });
 
-  const server = lambda("server", build.server, {
+  const app = lambda("server", build.server, {
     memory: 1024,
     timeout: 30,
     env: {
@@ -185,22 +217,28 @@ export function site(name: string, region: string, build: Build) {
     triggers: { build: build.id },
   });
 
-  const serverUrl = new aws.lambda.FunctionUrl("server", { functionName: server.name, authorizationType: "NONE" });
+  const serverUrl = new aws.lambda.FunctionUrl("server", { functionName: app.name, authorizationType: "NONE" });
   const imageUrl = new aws.lambda.FunctionUrl("image", { functionName: image.name, authorizationType: "AWS_IAM" });
 
   // Reachable by anyone, but dply-guard rejects requests without the secret.
   new aws.lambda.Permission("server-url", {
-    function: server.name,
+    function: app.name,
     action: "lambda:InvokeFunctionUrl",
     principal: "*",
     functionUrlAuthType: "NONE",
   });
   new aws.lambda.Permission("server-invoke", {
-    function: server.name,
+    function: app.name,
     action: "lambda:InvokeFunction",
     principal: "*",
     invokedViaFunctionUrl: true,
   });
+
+  return { bucket, uploads, image, serverUrl: serverUrl.functionUrl, imageUrl: imageUrl.functionUrl, originSecret: originSecret.result };
+}
+
+function cdn(name: string, build: Build, backend: ReturnType<typeof server>) {
+  const { bucket, uploads, image } = backend;
 
   const accessControl = (id: string, type: "s3" | "lambda") =>
     new aws.cloudfront.OriginAccessControl(id, {
@@ -264,7 +302,7 @@ export function site(name: string, region: string, build: Build) {
     originReadTimeout: 30,
   };
 
-  const cdn = new aws.cloudfront.Distribution(
+  const distribution = new aws.cloudfront.Distribution(
     "cdn",
     {
       enabled: true,
@@ -281,13 +319,13 @@ export function site(name: string, region: string, build: Build) {
         },
         {
           originId: "default",
-          domainName: host(serverUrl.functionUrl),
+          domainName: host(backend.serverUrl),
           customOriginConfig: lambdaOrigin,
-          customHeaders: [{ name: "x-dply-origin", value: originSecret.result }],
+          customHeaders: [{ name: "x-dply-origin", value: backend.originSecret }],
         },
         {
           originId: "imageOptimizer",
-          domainName: host(imageUrl.functionUrl),
+          domainName: host(backend.imageUrl),
           customOriginConfig: lambdaOrigin,
           originAccessControlId: imageAccess.id,
         },
@@ -313,7 +351,7 @@ export function site(name: string, region: string, build: Build) {
           Principal: { Service: "cloudfront.amazonaws.com" },
           Action: "s3:GetObject",
           Resource: pulumi.interpolate`${bucket.arn}/_assets/*`,
-          Condition: { StringEquals: { "AWS:SourceArn": cdn.arn } },
+          Condition: { StringEquals: { "AWS:SourceArn": distribution.arn } },
         },
       ],
     }),
@@ -323,15 +361,15 @@ export function site(name: string, region: string, build: Build) {
     function: image.name,
     action: "lambda:InvokeFunctionUrl",
     principal: "cloudfront.amazonaws.com",
-    sourceArn: cdn.arn,
+    sourceArn: distribution.arn,
   });
   new aws.lambda.Permission("image-invoke", {
     function: image.name,
     action: "lambda:InvokeFunction",
     principal: "cloudfront.amazonaws.com",
-    sourceArn: cdn.arn,
+    sourceArn: distribution.arn,
     invokedViaFunctionUrl: true,
   });
 
-  return { url: pulumi.interpolate`https://${cdn.domainName}`, distributionId: cdn.id, serverUrl: serverUrl.functionUrl };
+  return { url: pulumi.interpolate`https://${distribution.domainName}`, distributionId: distribution.id };
 }

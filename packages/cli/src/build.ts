@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { z } from "zod";
 import { UserError } from "./errors.js";
 
@@ -94,9 +94,11 @@ export const handler = async (event, context) => {
 };
 `;
 
+/** The package maps every import into its dist folder, so this is its command-line entry. */
+export const openNextPath = () => createRequire(import.meta.url).resolve("@opennextjs/aws/index.js");
+
 export function buildApp(dir: string, log: (line: string) => void): Build {
-  const openNext = join(dirname(createRequire(import.meta.url).resolve("@opennextjs/aws/package.json")), "dist/index.js");
-  const result = spawnSync(process.execPath, [openNext, "build"], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+  const result = spawnSync(process.execPath, [openNextPath(), "build"], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
   log(`${result.stdout}${result.stderr}`);
   if (result.status !== 0) {
     throw new UserError("The build failed.", "Read the build output above, fix the error and try again.");
