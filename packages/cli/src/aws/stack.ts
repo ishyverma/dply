@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalWorkspace, PulumiCommand, type PulumiFn, type Stack } from "@pulumi/pulumi/automation/index.js";
+import { customEndpoint } from "./s3.js";
 import type { State } from "./state.js";
 
 const pulumiVersion: string = createRequire(import.meta.url)("@pulumi/pulumi/package.json").version;
@@ -43,6 +44,7 @@ export async function openStack(input: {
     // Stops a plan for one account from ever being applied to another.
     "aws:allowedAccountIds": JSON.stringify([input.account]),
     "aws:defaultTags": JSON.stringify({ tags: { "dply:app": input.name, "dply:environment": "production" } }),
+    ...(customEndpoint ? { "aws:s3UsePathStyle": "true" } : {}),
     ...input.config,
   };
   await stack.setAllConfig(Object.fromEntries(Object.entries(config).map(([key, value]) => [key, { value }])));

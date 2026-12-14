@@ -4,11 +4,11 @@ import {
   HeadBucketCommand,
   PutBucketVersioningCommand,
   PutPublicAccessBlockCommand,
-  S3Client,
   type BucketLocationConstraint,
 } from "@aws-sdk/client-s3";
 import { GetParameterCommand, PutParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
+import { customEndpoint, s3Client } from "./s3.js";
 import { UserError } from "../errors.js";
 
 const KEY_NAME = "/dply/state-key";
@@ -36,7 +36,7 @@ export async function getAccount(region: string): Promise<string> {
 export async function findState(account: string, region: string): Promise<State | undefined> {
   const bucket = bucketName(account, region);
   try {
-    await new S3Client({ region }).send(new HeadBucketCommand({ Bucket: bucket, ExpectedBucketOwner: account }));
+    await s3Client(region).send(new HeadBucketCommand({ Bucket: bucket, ExpectedBucketOwner: account }));
   } catch (error) {
     if (isNamed(error, "NotFound", "NoSuchBucket")) return undefined;
     throw error;
@@ -47,7 +47,7 @@ export async function findState(account: string, region: string): Promise<State 
 
 /** Creates the private bucket and encryption key that hold the record of what dply made. */
 export async function createState(account: string, region: string): Promise<State> {
-  const s3 = new S3Client({ region });
+  const s3 = s3Client(region);
   const bucket = bucketName(account, region);
   try {
     await s3.send(
@@ -88,7 +88,8 @@ export async function createState(account: string, region: string): Promise<Stat
 }
 
 const bucketName = (account: string, region: string) => `dply-state-${account}-${region}`;
-const backendUrl = (bucket: string, region: string) => `s3://${bucket}?region=${region}`;
+const backendUrl = (bucket: string, region: string) => 
+  `s3://${bucket}?region=${region}${customEndpoint ? "&s3ForcePathStyle=true" : ""}`;
 
 async function readKey(region: string): Promise<string | undefined> {
   try {

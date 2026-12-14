@@ -9,9 +9,9 @@ import {
   GetObjectCommand,
   paginateListObjectsV2,
   PutObjectCommand,
-  S3Client,
 } from "@aws-sdk/client-s3";
 import { z } from "zod";
+import { s3Client } from "./s3.js";
 import { loadBuild, type Build } from "../build.js";
 import { UserError } from "../errors.js";
 
@@ -60,13 +60,13 @@ export function chooseRelease(releases: Release[], live: string, wanted?: string
 }
 
 export class ReleaseStore {
-  private readonly s3: S3Client;
+  private readonly s3: ReturnType<typeof s3Client>;
 
   constructor(
     private readonly bucket: string,
     region: string,
   ) {
-    this.s3 = new S3Client({ region });
+    this.s3 = s3Client(region);
   }
 
   async save(release: Release, build: Build): Promise<void> {
