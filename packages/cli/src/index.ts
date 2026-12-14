@@ -8,7 +8,7 @@ import { openStack, temporaryState } from "./aws/stack.js";
 import { listEnv, removeEnv } from "./aws/env.js";
 import { createState, findState, getAccount } from "./aws/state.js";
 import { buildApp } from "./build.js";
-import { env } from "./commands/env.js";
+import { env as envCommand } from "./commands/env.js";
 import { UserError } from "./errors.js";
 
 const HELP = `Deploy Next.js to your own AWS account.
@@ -63,15 +63,16 @@ async function main() {
   const account = await getAccount(region);
   intro(`${app.name} → AWS account ${account}, ${region}`);
 
-  if (command === "env") return env(app.name, region, rest);
+  if (command === "env") return envCommand(app.name, region, rest);
   if (command === "destroy") return destroy(app.name, account, region, values.yes);
 
+  const env = await listEnv(app.name, region);
   const building = spinner();
   building.start("Building the app");
   let output = "";
   let build: ReturnType<typeof buildApp>;
   try {
-    build = buildApp(app.dir, (line) => (output = line));
+    build = buildApp(app.dir, Object.fromEntries(env.map((v) => [v.name, v.value])), (line) => (output = line));
   } catch (error) {
     building.stop("Build failed");
     console.error(output);
@@ -79,7 +80,7 @@ async function main() {
   }
   building.stop("App built");
 
-  const program = async () => site(app.name, region, build);
+  const program = async () => site(app.name, region, build, env);
   const saved = await findState(account, region);
   const target = { name: app.name, account, region, program };
 

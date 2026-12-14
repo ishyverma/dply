@@ -16,6 +16,7 @@ import {
   ListObjectsV2Command,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { listEnv, removeEnv, setEnv } from "../src/aws/env.js";
 import { server } from "../src/aws/site.js";
 import { openStack } from "../src/aws/stack.js";
 import { createState, getAccount } from "../src/aws/state.js";
@@ -32,7 +33,9 @@ const name = "dply-prove";
 const dir = resolve(import.meta.dirname, "../../../examples/nextjs");
 const account = await getAccount(region);
 let output = "";
-const build = buildApp(dir, (line) => (output = line));
+await setEnv(name, region, "GREETING", "first, with = and spaces");
+let env = await listEnv(name, region);
+const build = buildApp(dir, {}, (line) => (output = line));
 // Labs block a setting Pulumi reads on new buckets, so this script makes its own.
 const s3 = new S3Client({ region });
 const bucketName = `${name}-${randomBytes(6).toString("hex")}`;
@@ -42,7 +45,7 @@ const stack = await openStack({
   region,
   state: await createState(account, region),
   program: async () => {
-    const { serverUrl, imageUrl, originSecret } = server(name, region, build, { roleArn, bucketName });
+    const { serverUrl, imageUrl, originSecret } = server(name, region, build, env, { roleArn, bucketName });
     return { serverUrl, imageUrl, originSecret };
   },
 });
@@ -72,6 +75,9 @@ try {
   expect(html.includes("app.example"), "the app sees its public host name");
   const echo = await fetch(new URL("/api/echo", url), { method: "POST", headers, body: '{"a":1}' });
   expect((await echo.text()) === '{"received":{"a":1}}', "POST requests reach the app", echo.status);
+  const greeting = async () => (await (await get("/api/echo")).json()).greeting;
+  const first = await greeting();
+  expect(first === "first, with = and spaces", "the app reads its variables", first);
   const image = await fetch(outputs.imageUrl!.value);
   expect(image.status === 403, "the image function rejects unsigned requests", image.status);
   const file = await fetch(`https://${bucketName}.s3.${region}.amazonaws.com/_assets/hello.txt`);
@@ -91,11 +97,20 @@ try {
   console.timeEnd("no-change deploy");
   const changes = again.summary.resourceChanges;
   expect(!changes?.create && !changes?.update && !changes?.delete, "deploying again changes nothing", JSON.stringify(changes));
+
+  await setEnv(name, region, "GREETING", "second");
+  env = await listEnv(name, region);
+  await stack.up();
+  const second = await greeting();
+  expect(second === "second", "a changed variable applies on the next deploy", second);
+  const state = JSON.stringify(await stack.exportStack());
+  expect(!state.includes("first, with") && !state.includes('"second"'), "values are not in the deploy record");
 } catch (error) {
   failed++;
   console.error(output.slice(-2000), error);
 } finally {
   console.time("remove");
+  await removeEnv(name, region, ["GREETING"]);
   await stack.destroy({ remove: true });
   const { Contents = [] } = await s3.send(new ListObjectsV2Command({ Bucket: bucketName }));
   if (Contents.length > 0) {

@@ -5,6 +5,7 @@ import * as pulumi from "@pulumi/pulumi";
 import * as random from "@pulumi/random";
 import mime from "mime";
 import type { Build, Origin } from "../build.js";
+import { envPath, pinEnv, type EnvVar } from "./env.js";
 
 // IDs of policies that AWS manages and publishes.
 const CACHING_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
@@ -47,15 +48,15 @@ function listFiles(dir: string): string[] {
     .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join("/"));
 }
 
-export function site(name: string, region: string, build: Build) {
-  return cdn(name, build, server(name, region, build));
+export function site(name: string, region: string, build: Build, env: EnvVar[]) {
+  return cdn(name, build, server(name, region, build, env));
 }
 
 /**
  * Storage and functions. Each function gets its own narrow role, unless the
  * account restricts that and existing resources are given.
  */
-export function server(name: string, region: string, build: Build, options: ExistingResources = {}) {
+export function server(name: string, region: string, build: Build, env: EnvVar[], options: ExistingResources = {}) {
   const bucket = options.bucketName
     ? {
         id: options.bucketName,
@@ -157,6 +158,7 @@ export function server(name: string, region: string, build: Build, options: Exis
     );
   };
 
+  const account = aws.getCallerIdentityOutput().accountId;
   const originSecret = new random.RandomPassword("origin-secret", { length: 48, special: false });
 
   const app = lambda("server", build.server, {
@@ -170,6 +172,8 @@ export function server(name: string, region: string, build: Build, options: Exis
       REVALIDATION_QUEUE_URL: queue.url,
       REVALIDATION_QUEUE_REGION: region,
       DPLY_ORIGIN_SECRET: originSecret.result,
+      DPLY_ENV_PATH: envPath(name),
+      DPLY_ENV: pinEnv(env),
     },
     allow: [
       {
@@ -177,6 +181,10 @@ export function server(name: string, region: string, build: Build, options: Exis
         resources: [pulumi.interpolate`${bucket.arn}/_cache/*`],
       },
       { actions: ["s3:ListBucket"], resources: [bucket.arn] },
+      {
+        actions: ["ssm:GetParameters"],
+        resources: [pulumi.interpolate`arn:aws:ssm:${region}:${account}:parameter${envPath(name)}*`],
+      },
       { actions: ["sqs:SendMessage"], resources: [queue.arn] },
       {
         actions: ["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:BatchWriteItem"],

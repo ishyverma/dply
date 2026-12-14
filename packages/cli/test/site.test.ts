@@ -28,7 +28,7 @@ beforeAll(async () => {
         },
       };
     },
-    call: ({ inputs }) => inputs,
+    call: () => ({ accountId: "123456789012" }),
   });
 
   const dir = mkdtempSync(join(tmpdir(), "dply-site-"));
@@ -46,7 +46,7 @@ beforeAll(async () => {
     behaviors: [{ pattern: "_next/*", origin: "s3" }],
   };
   const { site } = await import("../src/aws/site.js");
-  site("demo", "us-east-1", build);
+  site("demo", "us-east-1", build, [{ name: "API_KEY", value: "top-secret", version: 3 }]);
   await new Promise((done) => setTimeout(done, 500));
 });
 
@@ -71,6 +71,12 @@ test("no role has wildcard permissions", () => {
       for (const resource of Resource) expect(resource).toMatch(/^arn:/);
     }
   }
+});
+
+test("the server gets variable names and versions, never values", () => {
+  const { variables } = find("aws:lambda/function:Function", "server").environment;
+  expect(variables).toMatchObject({ DPLY_ENV: "API_KEY:3", DPLY_ENV_PATH: "/dply/demo/production/env/" });
+  expect(JSON.stringify(made)).not.toContain("top-secret");
 });
 
 test("only the guarded server URL is open", () => {

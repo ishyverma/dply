@@ -73,11 +73,33 @@ export function parseOutput(json: unknown) {
 }
 
 /**
- * The server's function URL is reachable from the internet. This wrapper turns
- * away any request that did not come through our CloudFront distribution.
+ * Wraps the server in two steps. Before the app loads, it fetches the exact
+ * variable versions this release was deployed with. Then, because the function
+ * URL is reachable from the internet, it turns away any request that did not
+ * come through our CloudFront distribution.
  */
 export const GUARD = `import { createHash, timingSafeEqual } from "node:crypto";
-import { handler as app } from "./index.mjs";
+import { createRequire } from "node:module";
+
+const pinned = process.env.DPLY_ENV ? process.env.DPLY_ENV.split(",") : [];
+if (pinned.length > 0) {
+  // Included in the Lambda runtime.
+  const { SSMClient, GetParametersCommand } = createRequire(import.meta.url)("@aws-sdk/client-ssm");
+  const client = new SSMClient({});
+  const path = process.env.DPLY_ENV_PATH;
+  const batches = [];
+  for (let i = 0; i < pinned.length; i += 10) batches.push(pinned.slice(i, i + 10));
+  await Promise.all(
+    batches.map(async (batch) => {
+      const found = await client.send(
+        new GetParametersCommand({ Names: batch.map((name) => path + name), WithDecryption: true }),
+      );
+      for (const { Name, Value } of found.Parameters) process.env[Name.slice(path.length)] = Value;
+      for (const name of found.InvalidParameters) console.warn(\`dply: variable \${name.slice(path.length)} no longer exists\`);
+    }),
+  );
+}
+const { handler: app } = await import("./index.mjs");
 
 const digest = (value) => createHash("sha256").update(value).digest();
 const secret = process.env.DPLY_ORIGIN_SECRET;
@@ -97,8 +119,13 @@ export const handler = async (event, context) => {
 /** The package maps every import into its dist folder, so this is its command-line entry. */
 export const openNextPath = () => createRequire(import.meta.url).resolve("@opennextjs/aws/index.js");
 
-export function buildApp(dir: string, log: (line: string) => void): Build {
-  const result = spawnSync(process.execPath, [openNextPath(), "build"], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+export function buildApp(dir: string, env: Record<string, string>, log: (line: string) => void): Build {
+  const result = spawnSync(process.execPath, [openNextPath(), "build"], {
+    cwd: dir,
+    env: { ...process.env, ...env },
+    encoding: "utf8",
+    maxBuffer: 64 << 20,
+  });
   log(`${result.stdout}${result.stderr}`);
   if (result.status !== 0) {
     throw new UserError("The build failed.", "Read the build output above, fix the error and try again.");

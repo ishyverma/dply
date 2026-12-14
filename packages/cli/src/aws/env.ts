@@ -22,6 +22,16 @@ export function envPath(app: string): string {
   return `/dply/${app}/production/env/`;
 }
 
+/** Names and versions only, so the deployed release always reads the same values. */
+export function pinEnv(vars: EnvVar[]): string {
+  const pinned = vars.map((v) => `${v.name}:${v.version}`).join(",");
+  // Lambda allows 4 KB for all settings together, and dply uses some of it.
+  if (Buffer.byteLength(pinned) > 3000) {
+    throw new UserError("This app has too many environment variables.", "Combine related values into one JSON variable.");
+  }
+  return pinned;
+}
+
 export function checkEnvName(name: string): void {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
     throw new UserError(`"${name}" isn't a valid variable name.`, "Use letters, numbers and underscores, for example API_KEY.");
