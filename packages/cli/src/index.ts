@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
-import { confirm, intro, isCancel, log, outro, spinner, text } from "@clack/prompts";
+import { intro, log } from "@clack/prompts";
 import { loadApp } from "./app.js";
-import { site } from "./aws/site.js";
-import { openStack, temporaryState } from "./aws/stack.js";
-import { listEnv, pinEnv, removeEnv } from "./aws/env.js";
-import { createState, findState, getAccount } from "./aws/state.js";
-import { buildApp } from "./build.js";
-import { env as envCommand } from "./commands/env.js";
+import { getAccount } from "./aws/state.js";
+import { deploy } from "./commands/deploy.js";
+import { destroy } from "./commands/destroy.js";
+import { env } from "./commands/env.js";
 import { logs } from "./commands/logs.js";
+import { releases } from "./commands/releases.js";
 import { UserError } from "./errors.js";
 
 const HELP = `Deploy Next.js to your own AWS account.
@@ -22,6 +20,7 @@ Commands
   destroy    Remove the app, its data and its variables
   env        Manage environment variables:
                env set NAME, env list, env remove NAME
+  releases   List saved releases
   logs       Show what your app printed
 
 Options
@@ -52,7 +51,7 @@ async function main() {
   });
   const [command, ...rest] = positionals;
   if (values.help || !command) return console.log(HELP);
-  if (!["plan", "deploy", "destroy", "env", "logs"].includes(command)) {
+  if (!["plan", "deploy", "destroy", "env", "logs", "releases"].includes(command)) {
     throw new UserError(`Unknown command "${command}".`, "Run `dply --help` to see the commands.");
   }
   if (command !== "env" && rest.length > 0) {
@@ -75,85 +74,11 @@ async function main() {
   }
   intro(`${app.name} → AWS account ${account}, ${region}`);
 
-  if (command === "env") return envCommand(app.name, region, rest);
-  if (command === "destroy") return destroy(app.name, account, region, values.yes);
-
-  const env = await listEnv(app.name, region);
-  const building = spinner();
-  building.start("Building the app");
-  let output = "";
-  let build: ReturnType<typeof buildApp>;
-  try {
-    build = buildApp(app.dir, Object.fromEntries(env.map((v) => [v.name, v.value])), (line) => (output = line));
-  } catch (error) {
-    building.stop("Build failed");
-    console.error(output);
-    throw error;
-  }
-  building.stop("App built");
-
-  const program = async () => site(app.name, region, build, pinEnv(env));
-  const saved = await findState(account, region);
-  const target = { name: app.name, account, region, program };
-
-  const planning = spinner();
-  planning.start("Planning");
-  const planStack = await openStack({ ...target, state: saved ?? temporaryState() });
-  const plan = await planStack.preview();
-  planning.stop("Plan ready");
-  const count = (kind: string) => plan.changeSummary[kind as keyof typeof plan.changeSummary] ?? 0;
-  log.info(
-    `Create ${count("create")}, change ${count("update")}, replace ${count("replace")}, remove ${count("delete")}\n` +
-      "Idle cost: no hourly charges. Storage, logs and traffic are billed by AWS.",
-  );
-  if (command === "plan") return outro("Nothing was changed.");
-
-  if (!values.yes && !(await approve(`Deploy to AWS account ${account}?`))) return outro("Nothing was changed.");
-
-  const stack = saved ? planStack : await openStack({ ...target, state: await createState(account, region) });
-  const deploying = spinner();
-  deploying.start("Deploying. The first time takes several minutes");
-  const result = await stack.up().catch((error: unknown) => {
-    deploying.stop("Deploy failed");
-    throw error;
-  });
-  await new CloudFrontClient({ region }).send(
-    new CreateInvalidationCommand({
-      DistributionId: result.outputs.distributionId!.value,
-      InvalidationBatch: { CallerReference: `${build.id}-${Date.now()}`, Paths: { Quantity: 1, Items: ["/*"] } },
-    }),
-  );
-  deploying.stop("Deployed");
-  outro(result.outputs.url!.value);
-}
-
-async function destroy(name: string, account: string, region: string, yes: boolean) {
-  const state = await findState(account, region);
-  if (!state) throw new UserError(`Nothing is deployed in ${region}.`, "Check --region and your AWS account.");
-  const stack = await openStack({ name, account, region, state, program: async () => ({}) });
-  const resources = (await stack.exportStack()).deployment.resources?.length ?? 0;
-  if (resources === 0) {
-    throw new UserError(`No app named "${name}" is deployed in ${region}.`, "Check --name and --region.");
-  }
-  if (!yes) {
-    const typed = await text({ message: `This removes ${resources} resources and their data. Type ${name} to confirm` });
-    if (isCancel(typed) || typed !== name) return outro("Nothing was removed.");
-  }
-  const removing = spinner();
-  removing.start("Removing. CloudFront can take several minutes");
-  await stack.destroy({ remove: true }).catch((error: unknown) => {
-    removing.stop("Remove failed");
-    throw error;
-  });
-  const variables = await listEnv(name, region);
-  await removeEnv(name, region, variables.map((v) => v.name));
-  removing.stop("Removed");
-  outro(`The state bucket dply-state-${account}-${region} was kept for your other apps.`);
-}
-
-async function approve(message: string): Promise<boolean> {
-  const answer = await confirm({ message, initialValue: false });
-  return !isCancel(answer) && answer;
+  const target = { app, account, region, yes: values.yes };
+  if (command === "env") return env(app.name, region, rest);
+  if (command === "releases") return releases(target);
+  if (command === "destroy") return destroy(target);
+  return deploy(target, command === "plan");
 }
 
 main().catch((error: unknown) => {

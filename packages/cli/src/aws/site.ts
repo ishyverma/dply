@@ -379,5 +379,5 @@ function cdn(name: string, build: Build, backend: ReturnType<typeof server>) {
     invokedViaFunctionUrl: true,
   });
 
-  return { url: pulumi.interpolate`https://${distribution.domainName}`, distributionId: distribution.id };
+  return { url: pulumi.interpolate`https://${distribution.domainName}`, distributionId: distribution.id, bucket: bucket.bucket };
 }
