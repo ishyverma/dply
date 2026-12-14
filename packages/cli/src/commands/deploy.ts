@@ -4,6 +4,7 @@ import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-clo
 import { confirm, isCancel, log, outro, spinner } from "@clack/prompts";
 import type { OutputMap, Stack } from "@pulumi/pulumi/automation/index.js";
 import type { App } from "../app.js";
+import { readDomains, type Domains } from "../aws/domains.js";
 import { listEnv, pinEnv } from "../aws/env.js";
 import { fetchPrices } from "../aws/prices.js";
 import { KEEP, newReleaseId, ReleaseStore, type Release } from "../aws/releases.js";
@@ -37,7 +38,7 @@ export async function deploy({ app, account, region, yes }: Target, planOnly: bo
 
   const release: Release = { format: 1, id: newReleaseId(), env: pinEnv(env), note: describeCommit(app.dir) };
   const saved = await findState(account, region);
-  const target = { name: app.name, account, region, program: program(app.name, region, build, release) };
+  const target = { name: app.name, account, region, program: program(app.name, region, build, release, await readDomains(app.name, region)) };
 
   const planning = spinner();
   planning.start("Planning");
@@ -72,8 +73,8 @@ export async function deploy({ app, account, region, yes }: Target, planOnly: bo
   outro(outputs.url!.value);
 }
 
-export function program(name: string, region: string, build: Build, release: Release) {
-  return async () => ({ ...site(name, region, build, release.env), release: release.id });
+export function program(name: string, region: string, build: Build, release: Release, domains: Domains) {
+  return async () => ({ ...site(name, region, build, release.env, domains), release: release.id });
 }
 
 /** Makes the changes in AWS, then clears CloudFront's copies of the old pages. */

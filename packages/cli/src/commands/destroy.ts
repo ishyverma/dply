@@ -1,4 +1,5 @@
-import { isCancel, outro, spinner, text } from "@clack/prompts";
+import { isCancel, log, outro, spinner, text } from "@clack/prompts";
+import { deleteCertificate, readDomains, saveDomains } from "../aws/domains.js";
 import { listEnv, removeEnv } from "../aws/env.js";
 import { openStack } from "../aws/stack.js";
 import { findState } from "../aws/state.js";
@@ -25,6 +26,15 @@ export async function destroy({ app: { name }, account, region, yes }: Target): 
   });
   const variables = await listEnv(name, region);
   await removeEnv(name, region, variables.map((v) => v.name));
+  const { certificate, pending } = await readDomains(name, region);
+  const kept: string[] = [];
+  for (const arn of [certificate, pending?.certificate]) {
+    if (arn && !(await deleteCertificate(arn))) kept.push(arn);
+  }
+  await saveDomains(name, region, { names: [] });
   removing.stop("Removed");
+  if (kept.length > 0) {
+    log.warn(`CloudFront was still using this certificate, so it was kept. It is free, and you can delete it later:\n${kept.join("\n")}`);
+  }
   outro(`The state bucket dply-state-${account}-${region} was kept for your other apps.`);
 }

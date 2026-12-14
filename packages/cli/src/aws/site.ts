@@ -6,6 +6,7 @@ import * as random from "@pulumi/random";
 import mime from "mime";
 import type { Build, Origin } from "../build.js";
 import { SERVER_GB } from "../estimate.js";
+import type { Domains } from "./domains.js";
 import { envPath } from "./env.js";
 
 // IDs of policies that AWS manages and publishes.
@@ -49,8 +50,8 @@ function listFiles(dir: string): string[] {
     .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join("/"));
 }
 
-export function site(name: string, region: string, build: Build, env: string) {
-  return cdn(name, build, server(name, region, build, env));
+export function site(name: string, region: string, build: Build, env: string, domains: Domains = { names: [] }) {
+  return cdn(name, build, server(name, region, build, env), domains);
 }
 
 /**
@@ -246,7 +247,7 @@ export function server(name: string, region: string, build: Build, env: string, 
   return { bucket, uploads, image, serverUrl: serverUrl.functionUrl, imageUrl: imageUrl.functionUrl, originSecret: originSecret.result };
 }
 
-function cdn(name: string, build: Build, backend: ReturnType<typeof server>) {
+function cdn(name: string, build: Build, backend: ReturnType<typeof server>, domains: Domains) {
   const { bucket, uploads, image } = backend;
 
   const accessControl = (id: string, type: "s3" | "lambda") =>
@@ -345,7 +346,14 @@ function cdn(name: string, build: Build, backend: ReturnType<typeof server>) {
         ...behavior(origin),
       })),
       restrictions: { geoRestriction: { restrictionType: "none" } },
-      viewerCertificate: { cloudfrontDefaultCertificate: true },
+      aliases: domains.names,
+      viewerCertificate: domains.names.length
+        ? {
+            acmCertificateArn: domains.certificate,
+            sslSupportMethod: "sni-only",
+            minimumProtocolVersion: "TLSv1.2_2021",
+          }
+        : { cloudfrontDefaultCertificate: true },
     },
     { dependsOn: uploads },
   );
@@ -380,5 +388,10 @@ function cdn(name: string, build: Build, backend: ReturnType<typeof server>) {
     invokedViaFunctionUrl: true,
   });
 
-  return { url: pulumi.interpolate`https://${distribution.domainName}`, distributionId: distribution.id, bucket: bucket.bucket };
+  return {
+    url: domains.names.length ? `https://${domains.names[0]}` : pulumi.interpolate`https://${distribution.domainName}`,
+    cdnDomain: distribution.domainName,
+    distributionId: distribution.id,
+    bucket: bucket.bucket,
+  };
 }

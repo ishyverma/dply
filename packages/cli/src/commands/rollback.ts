@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 import { log, outro, spinner } from "@clack/prompts";
+import { readDomains } from "../aws/domains.js";
 import { chooseRelease, releaseTime, type Release } from "../aws/releases.js";
 import { openStack } from "../aws/stack.js";
 import { apply, approve, program, type Target } from "./deploy.js";
@@ -39,7 +40,7 @@ export async function rollback(target: Target, wanted?: string): Promise<void> {
       account,
       region,
       state,
-      program: program(app.name, region, build, release),
+      program: program(app.name, region, build, release, await readDomains(app.name, region)),
     });
     const outputs = await apply(stack, region, "Switching releases", `Release ${release.id} is live`);
     outro(outputs.url!.value);
