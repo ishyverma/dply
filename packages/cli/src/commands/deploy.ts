@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
 import { confirm, isCancel, log, outro, spinner } from "@clack/prompts";
@@ -12,6 +13,7 @@ import { site } from "../aws/site.js";
 import { openStack, temporaryState } from "../aws/stack.js";
 import { createState, findState } from "../aws/state.js";
 import { buildApp, sizeOf, type Build } from "../build.js";
+import type { Live } from "./releases.js";
 import { describeEstimate } from "../estimate.js";
 
 export interface Target {
@@ -75,6 +77,32 @@ export async function deploy({ app, account, region, yes }: Target, planOnly: bo
 
 export function program(name: string, region: string, build: Build, release: Release, domains: Domains) {
   return async () => ({ ...site(name, region, build, release.env, domains), release: release.id });
+}
+
+/** Deploys a saved build again, for a rollback or a settings change. */
+export async function applySaved(
+  { app, account, region }: Target,
+  { state, store }: Pick<Live, "state" | "store">,
+  release: Release,
+  domains: Domains,
+  doing: string,
+  done: string,
+): Promise<OutputMap> {
+  const loading = spinner();
+  loading.start("Getting the saved build");
+  const build = await store.load(release.id).finally(() => loading.stop("Saved build ready"));
+  try {
+    const stack = await openStack({
+      name: app.name,
+      account,
+      region,
+      state,
+      program: program(app.name, region, build, release, domains),
+    });
+    return await apply(stack, region, doing, done);
+  } finally {
+    rmSync(build.folder, { recursive: true, force: true });
+  }
 }
 
 /** Makes the changes in AWS, then clears CloudFront's copies of the old pages. */

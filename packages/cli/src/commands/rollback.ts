@@ -1,9 +1,7 @@
-import { rmSync } from "node:fs";
-import { log, outro, spinner } from "@clack/prompts";
+import { log, outro } from "@clack/prompts";
 import { readDomains } from "../aws/domains.js";
 import { chooseRelease, releaseTime, type Release } from "../aws/releases.js";
-import { openStack } from "../aws/stack.js";
-import { apply, approve, program, type Target } from "./deploy.js";
+import { applySaved, approve, type Target } from "./deploy.js";
 import { findLive } from "./releases.js";
 
 /** Names of variables whose value will differ after switching releases. */
@@ -14,9 +12,9 @@ export function changedVariables(from: string, to: string): string[] {
 }
 
 export async function rollback(target: Target, wanted?: string): Promise<void> {
-  const { app, account, region, yes } = target;
-  const { state, live, store } = await findLive(target);
-  const saved = await store.list();
+  const { app, region, yes } = target;
+  const found = await findLive(target);
+  const { live, saved } = found;
   const release: Release = chooseRelease(saved, live, wanted);
   const current = saved.find((r) => r.id === live);
 
@@ -31,20 +29,7 @@ export async function rollback(target: Target, wanted?: string): Promise<void> {
   );
   if (!yes && !(await approve(`Switch to release ${release.id}?`))) return outro("Nothing was changed.");
 
-  const loading = spinner();
-  loading.start("Getting the saved build");
-  const build = await store.load(release.id).finally(() => loading.stop("Saved build ready"));
-  try {
-    const stack = await openStack({
-      name: app.name,
-      account,
-      region,
-      state,
-      program: program(app.name, region, build, release, await readDomains(app.name, region)),
-    });
-    const outputs = await apply(stack, region, "Switching releases", `Release ${release.id} is live`);
-    outro(outputs.url!.value);
-  } finally {
-    rmSync(build.folder, { recursive: true, force: true });
-  }
+  const domains = await readDomains(app.name, region);
+  const outputs = await applySaved(target, found, release, domains, "Switching releases", `Release ${release.id} is live`);
+  outro(outputs.url!.value);
 }

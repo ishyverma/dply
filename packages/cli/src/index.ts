@@ -5,6 +5,7 @@ import { loadApp } from "./app.js";
 import { getAccount } from "./aws/state.js";
 import { deploy } from "./commands/deploy.js";
 import { destroy } from "./commands/destroy.js";
+import { domain } from "./commands/domain.js";
 import { env } from "./commands/env.js";
 import { logs } from "./commands/logs.js";
 import { releases } from "./commands/releases.js";
@@ -24,6 +25,8 @@ Commands
   rollback   Return to the previous release, or to one you name:
                rollback [release]
   releases   List saved releases
+  domain     Use your own domain name:
+               domain, domain add NAME, domain remove NAME
   logs       Show what your app printed
 
 Options
@@ -54,14 +57,15 @@ async function main() {
   });
   const [command, ...rest] = positionals;
   if (values.help || !command) return console.log(HELP);
-  if (!["plan", "deploy", "destroy", "env", "logs", "releases", "rollback"].includes(command)) {
+  if (!["plan", "deploy", "destroy", "env", "logs", "releases", "rollback", "domain"].includes(command)) {
     throw new UserError(`Unknown command "${command}".`, "Run `dply --help` to see the commands.");
   }
-  const extra = command === "env" ? undefined : rest[command === "rollback" ? 1 : 0];
+  const extra = command === "env" || command === "domain" ? undefined : rest[command === "rollback" ? 1 : 0];
   if (extra !== undefined) {
     throw new UserError(`Unexpected "${extra}".`, "To choose a project folder, use --dir.");
   }
-  if (!values.yes && ["deploy", "destroy", "rollback"].includes(command) && !process.stdin.isTTY) {
+  const changes = ["deploy", "destroy", "rollback"].includes(command) || (command === "domain" && rest.length > 0);
+  if (!values.yes && changes && !process.stdin.isTTY) {
     throw new UserError("This command needs your approval.", "Run it in a terminal, or pass --yes.");
   }
 
@@ -80,6 +84,7 @@ async function main() {
 
   const target = { app, account, region, yes: values.yes };
   if (command === "env") return env(app.name, region, rest);
+  if (command === "domain") return domain(target, rest);
   if (command === "releases") return releases(target);
   if (command === "rollback") return rollback(target, rest[0]);
   if (command === "destroy") return destroy(target);
