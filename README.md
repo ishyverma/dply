@@ -13,7 +13,16 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 - `dply rollback` returns to an earlier release without a rebuild.
 - `dply logs` shows, searches and follows what your app printed.
 
-The server, storage, variables, releases and logs have been tested on real AWS. CloudFront and the per-function roles have not yet, so `dply deploy` and `dply rollback` have not run from start to finish.
+### How it has been tested
+
+| Part | Real AWS | [Floci](https://github.com/floci-io/floci), a local copy of AWS |
+| --- | --- | --- |
+| Server, storage, variables, releases and logs | Yes | Yes |
+| CloudFront and the per-function roles | Not yet | Yes |
+| `deploy`, `rollback` and `destroy` from start to finish | Not yet | Yes |
+| CloudFront caching, image resizing and automatic page refresh | Not yet | Not possible |
+
+In the Floci runs, a small forwarder connected CloudFront to the server, because Floci can't do that itself.
 
 Your app runs on Lambda behind CloudFront, with its files in a private S3 bucket. Nothing it creates has an hourly charge. AWS bills you directly for usage, storage and logs.
 
