@@ -14,7 +14,7 @@ const root = resolve(import.meta.dirname, "../../..");
 const dply = (command: string) =>
   execFileSync(
     process.execPath,
-    [resolve(root, "packages/cli/dist/index.js"), command, resolve(root, "examples/nextjs"), "--yes", "--name", "dply-prove", "--region", values.region],
+    [resolve(root, "packages/cli/dist/index.js"), command, "--dir", resolve(root, "examples/nextjs"), "--yes", "--name", "dply-prove", "--region", values.region],
     { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
   );
 

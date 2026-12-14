@@ -5,20 +5,25 @@ import { confirm, intro, isCancel, log, outro, spinner, text } from "@clack/prom
 import { loadApp } from "./app.js";
 import { site } from "./aws/site.js";
 import { openStack, temporaryState } from "./aws/stack.js";
+import { listEnv, removeEnv } from "./aws/env.js";
 import { createState, findState, getAccount } from "./aws/state.js";
 import { buildApp } from "./build.js";
+import { env } from "./commands/env.js";
 import { UserError } from "./errors.js";
 
 const HELP = `Deploy Next.js to your own AWS account.
 
-Usage: dply <command> [folder] [options]
+Usage: dply <command> [options]
 
 Commands
   plan       Show what would change. Creates nothing in AWS.
   deploy     Build and deploy, after you approve the plan
-  destroy    Remove everything a deploy created
+  destroy    Remove the app, its data and its variables
+  env        Manage environment variables:
+               env set NAME, env list, env remove NAME
 
 Options
+  --dir <folder>      Project folder (default: the current folder)
   --name <name>       App name (default: the name in package.json)
   --region <region>   AWS region (default: AWS_REGION or us-east-1)
   --yes               Skip the approval question
@@ -29,6 +34,7 @@ async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
+      dir: { type: "string", default: "." },
       name: { type: "string" },
       region: { type: "string" },
       yes: { type: "boolean", default: false },
@@ -36,24 +42,28 @@ async function main() {
       help: { type: "boolean", default: false },
     },
   });
-  const [command, dir = "."] = positionals;
+  const [command, ...rest] = positionals;
   if (values.help || !command) return console.log(HELP);
-  if (!["plan", "deploy", "destroy"].includes(command)) {
+  if (!["plan", "deploy", "destroy", "env"].includes(command)) {
     throw new UserError(`Unknown command "${command}".`, "Run `dply --help` to see the commands.");
   }
-  if (!values.yes && command !== "plan" && !process.stdin.isTTY) {
+  if (command !== "env" && rest.length > 0) {
+    throw new UserError(`Unexpected "${rest[0]}".`, "To choose a project folder, use --dir.");
+  }
+  if (!values.yes && (command === "deploy" || command === "destroy") && !process.stdin.isTTY) {
     throw new UserError("This command needs your approval.", "Run it in a terminal, or pass --yes.");
   }
 
   const region = values.region ?? process.env.AWS_REGION ?? "us-east-1";
   const app = loadApp({
-    dir,
+    dir: values.dir,
     name: values.name,
-    allowUntested: values["allow-untested"] || command === "destroy",
+    allowUntested: values["allow-untested"] || !["plan", "deploy"].includes(command),
   });
   const account = await getAccount(region);
   intro(`${app.name} → AWS account ${account}, ${region}`);
 
+  if (command === "env") return env(app.name, region, rest);
   if (command === "destroy") return destroy(app.name, account, region, values.yes);
 
   const building = spinner();
@@ -122,6 +132,8 @@ async function destroy(name: string, account: string, region: string, yes: boole
     removing.stop("Remove failed");
     throw error;
   });
+  const variables = await listEnv(name, region);
+  await removeEnv(name, region, variables.map((v) => v.name));
   removing.stop("Removed");
   outro(`The state bucket dply-state-${account}-${region} was kept for your other apps.`);
 }

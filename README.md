@@ -19,9 +19,9 @@ You need Node.js 22 or later, pnpm, the `zip` command, and an AWS account you ar
 ```sh
 pnpm install
 pnpm build
-node packages/cli/dist/index.js plan examples/nextjs
-node packages/cli/dist/index.js deploy examples/nextjs
-node packages/cli/dist/index.js destroy examples/nextjs
+node packages/cli/dist/index.js plan --dir examples/nextjs
+node packages/cli/dist/index.js deploy --dir examples/nextjs
+node packages/cli/dist/index.js destroy --dir examples/nextjs
 ```
 
 The first run downloads its own copy of Pulumi to `~/.dply`.
