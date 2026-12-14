@@ -13,6 +13,7 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 - `dply rollback` returns to an earlier release without a rebuild.
 - `dply domain` connects your own domain name, with HTTPS.
 - `dply logs` shows, searches and follows what your app printed.
+- `dply github` deploys on every push and gives each pull request its own preview. The sign-in from GitHub to AWS hasn't been tested yet.
 
 ### How it has been tested
 
@@ -110,6 +111,31 @@ Every successful deploy is saved in the app's private bucket, and the newest ten
 - **Variables go back too.** The command names the ones that will change. If you replaced a leaked or expired secret, set it again and deploy instead.
 - **Your database does not go back.** Make sure the older code still works with its current structure.
 
+## Deploy from GitHub
+
+You need [GitHub's command-line tool](https://cli.github.com), signed in.
+
+```sh
+dply github setup                  # creates the AWS access and writes .github/workflows/dply.yml
+dply env set DATABASE_URL --preview   # variables that all previews share
+dply github remove                 # stops GitHub from deploying. Your site keeps running
+```
+
+Commit the workflow file and push it. From then on:
+
+- A push to your main branch deploys the live site.
+- A pull request gets its own preview, with the link in a comment. Closing it removes the preview.
+
+Some things to know:
+
+- **No AWS keys are stored in GitHub.** GitHub signs in for each run with one of two roles. The preview role can't change the live site or read its variables.
+- **Anyone who can push to your main branch can deploy.** Protect the branch if you work with others.
+- **Pull requests from forks are skipped**, because their code isn't trusted.
+- **A closed pull request with merge conflicts keeps its preview**, because GitHub doesn't run workflows for it. Remove it with `dply destroy --pr 12`.
+- **The workflow uses one exact version of dply.** Run `dply github setup` again to update it.
+
+While this repository is private, its Action only works in the same owner's private repositories, and only after access is turned on in this repository's Actions settings.
+
 ## Logs
 
 ```sh
@@ -139,7 +165,7 @@ Logs are kept for 14 days.
 
 - Next.js 16.5 only. Other versions need `--allow-untested`.
 - No streaming responses yet.
-- `dply github setup` isn't ready to use. It creates the AWS access, but the GitHub Action it points to hasn't been added yet.
+- No previews for pull requests from forks.
 - No redirects between domains, such as from `example.com` to `www.example.com`.
 - A deploy or rollback removes the other build's live files, so a browser tab left open may need a refresh.
 - macOS and Linux only.
