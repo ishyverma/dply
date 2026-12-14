@@ -5,13 +5,14 @@ import {
   type FilteredLogEvent,
 } from "@aws-sdk/client-cloudwatch-logs";
 import { UserError } from "../errors.js";
+import type { Scope } from "../scope.js";
 
-export async function findLogGroup(app: string, region: string): Promise<string> {
+export async function findLogGroup(scope: Scope, region: string): Promise<string> {
   const result = await new CloudWatchLogsClient({ region }).send(
-    new DescribeLogGroupsCommand({ logGroupNamePrefix: `/dply/${app}/server-` }),
+    new DescribeLogGroupsCommand({ logGroupNamePrefix: `/dply/${scope.name}/${scope.stage}/server-` }),
   );
   const newest = (result.logGroups ?? []).sort((a, b) => b.creationTime! - a.creationTime!)[0];
-  if (!newest) throw new UserError(`No app named "${app}" is deployed in ${region}.`, "Check --name and --region.");
+  if (!newest) throw new UserError(`No app named "${scope.name}" is deployed in ${region}.`, "Check --name and --region.");
   return newest.logGroupName!;
 }
 

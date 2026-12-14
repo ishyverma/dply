@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 import { findLogGroup, readLogs } from "../aws/logs.js";
 import { UserError } from "../errors.js";
+import type { Scope } from "../scope.js";
 
 const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
 
@@ -28,12 +29,12 @@ export function formatLine(timestamp: number, message: string): string | undefin
 }
 
 export async function logs(
-  app: string,
+  scope: Scope,
   region: string,
   options: { since: string; search?: string; follow: boolean },
 ): Promise<void> {
   const start = Date.now() - parseSince(options.since);
-  const group = await findLogGroup(app, region);
+  const group = await findLogGroup(scope, region);
   let shown = 0;
   for await (const event of readLogs({ group, region, start, search: options.search, follow: options.follow })) {
     const line = formatLine(event.timestamp!, event.message!);

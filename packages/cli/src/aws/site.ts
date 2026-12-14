@@ -6,6 +6,7 @@ import * as random from "@pulumi/random";
 import mime from "mime";
 import type { Build, Origin } from "../build.js";
 import { SERVER_GB } from "../estimate.js";
+import { resourcePrefix, type Scope } from "../scope.js";
 import type { Domains } from "./domains.js";
 import { envPath } from "./env.js";
 
@@ -50,15 +51,16 @@ function listFiles(dir: string): string[] {
     .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join("/"));
 }
 
-export function site(name: string, region: string, build: Build, env: string, domains: Domains = { names: [] }) {
-  return cdn(name, build, server(name, region, build, env), domains);
+export function site(scope: Scope, region: string, build: Build, env: string, domains: Domains = { names: [] }) {
+  return cdn(scope, build, server(scope, region, build, env), domains);
 }
 
 /**
  * Storage and functions. `env` is the output of pinEnv. Each function gets its own narrow role, unless the
  * account restricts that and existing resources are given.
  */
-export function server(name: string, region: string, build: Build, env: string, options: ExistingResources = {}) {
+export function server(scope: Scope, region: string, build: Build, env: string, options: ExistingResources = {}) {
+  const prefix = resourcePrefix(scope);
   const bucket = options.bucketName
     ? {
         id: options.bucketName,
@@ -66,7 +68,7 @@ export function server(name: string, region: string, build: Build, env: string, 
         arn: `arn:aws:s3:::${options.bucketName}`,
         bucketRegionalDomainName: `${options.bucketName}.s3.${region}.amazonaws.com`,
       }
-    : new aws.s3.Bucket("files", { bucketPrefix: `${name}-`, forceDestroy: true });
+    : new aws.s3.Bucket("files", { bucketPrefix: `${prefix}-`, forceDestroy: true });
   new aws.s3.BucketPublicAccessBlock("files", {
     bucket: bucket.id,
     blockPublicAcls: true,
@@ -113,7 +115,7 @@ export function server(name: string, region: string, build: Build, env: string, 
 
   const createRole = (id: string, allow: Allow[]) => {
     const role = new aws.iam.Role(id, {
-      namePrefix: `${name}-`,
+      namePrefix: `${prefix}-`,
       assumeRolePolicy: aws.iam.assumeRolePolicyForPrincipal({ Service: "lambda.amazonaws.com" }),
     });
     const policy = new aws.iam.RolePolicy(id, {
@@ -136,7 +138,7 @@ export function server(name: string, region: string, build: Build, env: string, 
       allow: Allow[];
     },
   ) => {
-    const logs = new aws.cloudwatch.LogGroup(id, { namePrefix: `/dply/${name}/${id}-`, retentionInDays: LOG_DAYS });
+    const logs = new aws.cloudwatch.LogGroup(id, { namePrefix: `/dply/${scope.name}/${scope.stage}/${id}-`, retentionInDays: LOG_DAYS });
     const { arn: role, ready } = options.roleArn
       ? { arn: options.roleArn, ready: [] }
       : createRole(id, [
@@ -174,7 +176,7 @@ export function server(name: string, region: string, build: Build, env: string, 
       REVALIDATION_QUEUE_URL: queue.url,
       REVALIDATION_QUEUE_REGION: region,
       DPLY_ORIGIN_SECRET: originSecret.result,
-      DPLY_ENV_PATH: envPath(name),
+      DPLY_ENV_PATH: envPath(scope),
       DPLY_ENV: env,
     },
     allow: [
@@ -185,7 +187,7 @@ export function server(name: string, region: string, build: Build, env: string, 
       { actions: ["s3:ListBucket"], resources: [bucket.arn] },
       {
         actions: ["ssm:GetParameters"],
-        resources: [pulumi.interpolate`arn:aws:ssm:${region}:${account}:parameter${envPath(name)}*`],
+        resources: [pulumi.interpolate`arn:aws:ssm:${region}:${account}:parameter${envPath(scope)}*`],
       },
       { actions: ["sqs:SendMessage"], resources: [queue.arn] },
       {
@@ -247,7 +249,7 @@ export function server(name: string, region: string, build: Build, env: string, 
   return { bucket, uploads, image, serverUrl: serverUrl.functionUrl, imageUrl: imageUrl.functionUrl, originSecret: originSecret.result };
 }
 
-function cdn(name: string, build: Build, backend: ReturnType<typeof server>, domains: Domains) {
+function cdn(scope: Scope, build: Build, backend: ReturnType<typeof server>, domains: Domains) {
   const { bucket, uploads, image } = backend;
 
   const accessControl = (id: string, type: "s3" | "lambda") =>
@@ -316,7 +318,7 @@ function cdn(name: string, build: Build, backend: ReturnType<typeof server>, dom
     "cdn",
     {
       enabled: true,
-      comment: `dply: ${name}`,
+      comment: `dply: ${resourcePrefix(scope)}`,
       httpVersion: "http2and3",
       isIpv6Enabled: true,
       priceClass: "PriceClass_100",

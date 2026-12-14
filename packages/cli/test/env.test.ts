@@ -17,7 +17,7 @@ test("refuses empty and oversized values", () => {
 });
 
 test("refuses secrets typed into the command", async () => {
-  await expect(env("app", "us-east-1", ["set", "KEY=secret"])).rejects.toThrow("Don't put the value");
-  await expect(env("app", "us-east-1", ["set", "KEY", "secret"])).rejects.toThrow("Don't put the value");
-  await expect(env("app", "us-east-1", ["oops"])).rejects.toThrow("complete");
+  await expect(env({ name: "app", stage: "production" }, "us-east-1", ["set", "KEY=secret"])).rejects.toThrow("Don't put the value");
+  await expect(env({ name: "app", stage: "production" }, "us-east-1", ["set", "KEY", "secret"])).rejects.toThrow("Don't put the value");
+  await expect(env({ name: "app", stage: "production" }, "us-east-1", ["oops"])).rejects.toThrow("complete");
 });

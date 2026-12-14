@@ -33,25 +33,26 @@ if (!roleArn) throw new Error("Pass --role-arn with a role that Lambda can use."
 
 const region = "us-east-1";
 const name = "dply-prove";
+const scope = { name, stage: "production" };
 const dir = resolve(import.meta.dirname, "../../../examples/nextjs");
 const account = await getAccount(region);
 let output = "";
-await setEnv(name, region, "GREETING", "first, with = and spaces");
+await setEnv(scope, region, "GREETING", "first, with = and spaces");
 const makeRelease = async (version: string) => ({
   build: buildApp(dir, { NEXT_PUBLIC_VERSION: version }, (line) => (output = line)),
-  release: { format: 1, id: newReleaseId(), env: pinEnv(await listEnv(name, region)), note: version } as Release,
+  release: { format: 1, id: newReleaseId(), env: pinEnv(await listEnv(scope, region)), note: version } as Release,
 });
 let { build, release } = await makeRelease("one");
 // Labs block a setting Pulumi reads on new buckets, so this script makes its own.
 const s3 = new S3Client({ region });
 const bucketName = `${name}-${randomBytes(6).toString("hex")}`;
 const stack = await openStack({
-  name,
+  scope,
   account,
   region,
-  state: await createState(account, region),
+  state: await createState(account, region, "production"),
   program: async () => {
-    const { serverUrl, imageUrl, originSecret } = server(name, region, build, release.env, { roleArn, bucketName });
+    const { serverUrl, imageUrl, originSecret } = server(scope, region, build, release.env, { roleArn, bucketName });
     return { serverUrl, imageUrl, originSecret };
   },
 });
@@ -99,7 +100,7 @@ try {
   expect(before !== undefined && before !== after, "a refreshed page is saved and served", `${before} ${after}`);
 
   // New lines can take a few seconds to reach CloudWatch.
-  const group = await findLogGroup(name, region);
+  const group = await findLogGroup(scope, region);
   const follow = readLogs({ group, region, start: Date.now() - 600_000, search: "greeting requested", follow: true });
   const line = await Promise.race([
     follow.next(),
@@ -117,7 +118,7 @@ try {
   await store.save(release, build);
   const firstId = release.id;
 
-  await setEnv(name, region, "GREETING", "second");
+  await setEnv(scope, region, "GREETING", "second");
   ({ build, release } = await makeRelease("two"));
   await stack.up();
   await store.save(release, build);
@@ -146,7 +147,7 @@ try {
   console.error(output.slice(-2000), error);
 } finally {
   console.time("remove");
-  await removeEnv(name, region, ["GREETING"]);
+  await removeEnv(scope, region, ["GREETING"]);
   await stack.destroy({ remove: true });
   const { Contents = [] } = await s3.send(new ListObjectsV2Command({ Bucket: bucketName }));
   if (Contents.length > 0) {

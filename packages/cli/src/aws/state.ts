@@ -10,8 +10,11 @@ import { GetParameterCommand, PutParameterCommand, SSMClient } from "@aws-sdk/cl
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { customEndpoint, s3Client } from "./s3.js";
 import { UserError } from "../errors.js";
+import type { Kind } from "../scope.js";
 
-const KEY_NAME = "/dply/state-key";
+/** Previews get their own record and key, so their permissions never reach production's. */
+const KEY_NAMES: Record<Kind, string> = { production: "/dply/state-key", preview: "/dply/state-key-preview" };
+const BUCKETS: Record<Kind, string> = { production: "dply-state", preview: "dply-preview" };
 
 export interface State {
   backendUrl: string;
@@ -33,22 +36,22 @@ export async function getAccount(region: string): Promise<string> {
 }
 
 /** Returns the saved state location, or undefined if this account was never set up. Changes nothing. */
-export async function findState(account: string, region: string): Promise<State | undefined> {
-  const bucket = bucketName(account, region);
+export async function findState(account: string, region: string, kind: Kind): Promise<State | undefined> {
+  const bucket = stateBucket(account, region, kind);
   try {
     await s3Client(region).send(new HeadBucketCommand({ Bucket: bucket, ExpectedBucketOwner: account }));
   } catch (error) {
     if (isNamed(error, "NotFound", "NoSuchBucket")) return undefined;
     throw error;
   }
-  const passphrase = await readKey(region);
+  const passphrase = await readKey(region, kind);
   return passphrase ? { backendUrl: backendUrl(bucket, region), passphrase } : undefined;
 }
 
 /** Creates the private bucket and encryption key that hold the record of what dply made. */
-export async function createState(account: string, region: string): Promise<State> {
+export async function createState(account: string, region: string, kind: Kind): Promise<State> {
   const s3 = s3Client(region);
-  const bucket = bucketName(account, region);
+  const bucket = stateBucket(account, region, kind);
   try {
     await s3.send(
       new CreateBucketCommand({
@@ -76,25 +79,25 @@ export async function createState(account: string, region: string): Promise<Stat
   );
   await s3.send(new PutBucketVersioningCommand({ ...owned, VersioningConfiguration: { Status: "Enabled" } }));
 
-  let passphrase = await readKey(region);
+  let passphrase = await readKey(region, kind);
   if (!passphrase) {
     passphrase = randomBytes(32).toString("base64");
     // Overwrite is off: replacing this key would make existing state unreadable.
     await new SSMClient({ region }).send(
-      new PutParameterCommand({ Name: KEY_NAME, Type: "SecureString", Value: passphrase, Overwrite: false }),
+      new PutParameterCommand({ Name: KEY_NAMES[kind], Type: "SecureString", Value: passphrase, Overwrite: false }),
     );
   }
   return { backendUrl: backendUrl(bucket, region), passphrase };
 }
 
-const bucketName = (account: string, region: string) => `dply-state-${account}-${region}`;
+export const stateBucket = (account: string, region: string, kind: Kind) => `${BUCKETS[kind]}-${account}-${region}`;
 const backendUrl = (bucket: string, region: string) => 
   `s3://${bucket}?region=${region}${customEndpoint ? "&s3ForcePathStyle=true" : ""}`;
 
-async function readKey(region: string): Promise<string | undefined> {
+async function readKey(region: string, kind: Kind): Promise<string | undefined> {
   try {
     const found = await new SSMClient({ region }).send(
-      new GetParameterCommand({ Name: KEY_NAME, WithDecryption: true }),
+      new GetParameterCommand({ Name: KEY_NAMES[kind], WithDecryption: true }),
     );
     return found.Parameter?.Value;
   } catch (error) {

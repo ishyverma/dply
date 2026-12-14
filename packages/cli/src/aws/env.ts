@@ -5,6 +5,7 @@ import {
   SSMClient,
 } from "@aws-sdk/client-ssm";
 import { UserError } from "../errors.js";
+import { kindOf, type Scope } from "../scope.js";
 
 /** Parameter Store is free at this size. Secrets Manager charges for each secret. */
 const MAX_BYTES = 4096;
@@ -18,8 +19,8 @@ export interface EnvVar {
   version: number;
 }
 
-export function envPath(app: string): string {
-  return `/dply/${app}/production/env/`;
+export function envPath(scope: Scope): string {
+  return `/dply/${scope.name}/${kindOf(scope)}/env/`;
 }
 
 /** Names and versions only, so the deployed release always reads the same values. */
@@ -48,8 +49,8 @@ export function checkEnvValue(value: string): void {
   }
 }
 
-export async function listEnv(app: string, region: string): Promise<EnvVar[]> {
-  const path = envPath(app);
+export async function listEnv(scope: Scope, region: string): Promise<EnvVar[]> {
+  const path = envPath(scope);
   const found: EnvVar[] = [];
   const pages = paginateGetParametersByPath({ client: new SSMClient({ region }) }, { Path: path, WithDecryption: true });
   for await (const page of pages) {
@@ -60,17 +61,17 @@ export async function listEnv(app: string, region: string): Promise<EnvVar[]> {
   return found.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function setEnv(app: string, region: string, name: string, value: string): Promise<void> {
+export async function setEnv(scope: Scope, region: string, name: string, value: string): Promise<void> {
   checkEnvName(name);
   checkEnvValue(value);
   await new SSMClient({ region }).send(
-    new PutParameterCommand({ Name: envPath(app) + name, Value: value, Type: "SecureString", Overwrite: true }),
+    new PutParameterCommand({ Name: envPath(scope) + name, Value: value, Type: "SecureString", Overwrite: true }),
   );
 }
 
 /** Returns the names that were actually removed. */
-export async function removeEnv(app: string, region: string, names: string[]): Promise<string[]> {
-  const path = envPath(app);
+export async function removeEnv(scope: Scope, region: string, names: string[]): Promise<string[]> {
+  const path = envPath(scope);
   const client = new SSMClient({ region });
   const removed: string[] = [];
   for (let i = 0; i < names.length; i += 10) {

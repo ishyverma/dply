@@ -48,7 +48,7 @@ beforeAll(async () => {
     behaviors: [{ pattern: "_next/*", origin: "s3" }],
   };
   const { site } = await import("../src/aws/site.js");
-  site("demo", "us-east-1", build, pinEnv([{ name: "API_KEY", value: "top-secret", version: 3 }]));
+  site({ name: "demo", stage: "production" }, "us-east-1", build, pinEnv([{ name: "API_KEY", value: "top-secret", version: 3 }]));
   await new Promise((done) => setTimeout(done, 500));
 });
 

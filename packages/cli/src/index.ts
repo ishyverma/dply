@@ -11,6 +11,7 @@ import { logs } from "./commands/logs.js";
 import { releases } from "./commands/releases.js";
 import { rollback } from "./commands/rollback.js";
 import { UserError } from "./errors.js";
+import { previewStage, PRODUCTION, type Scope } from "./scope.js";
 
 const HELP = `Deploy Next.js to your own AWS account.
 
@@ -32,6 +33,8 @@ Commands
 Options
   --dir <folder>      Project folder (default: the current folder)
   --name <name>       App name (default: the name in package.json)
+  --pr <number>       Use the preview for this pull request
+  --preview           With env: the variables that all previews share
   --region <region>   AWS region (default: AWS_REGION or us-east-1)
   --yes               Skip the approval question
   --allow-untested    Allow a Next.js version we haven't tested
@@ -46,6 +49,8 @@ async function main() {
     options: {
       dir: { type: "string", default: "." },
       name: { type: "string" },
+      pr: { type: "string" },
+      preview: { type: "boolean", default: false },
       region: { type: "string" },
       yes: { type: "boolean", default: false },
       "allow-untested": { type: "boolean", default: false },
@@ -75,15 +80,23 @@ async function main() {
     name: values.name,
     allowUntested: values["allow-untested"] || !["plan", "deploy"].includes(command),
   });
+  if (values.pr !== undefined && !["plan", "deploy", "destroy", "logs"].includes(command)) {
+    throw new UserError(`\`dply ${command}\` doesn't work on one preview.`, command === "env" ? "Use --preview. All previews share variables." : "Leave out --pr.");
+  }
+  if (values.preview && command !== "env") {
+    throw new UserError("--preview only works with `dply env`.", "For one pull request's preview, use --pr and its number.");
+  }
+  const stage = values.pr !== undefined ? previewStage(values.pr) : values.preview ? "preview" : PRODUCTION;
+  const scope: Scope = { name: app.name, stage };
   const account = await getAccount(region);
   // No banner, so logs can be piped to other tools.
   if (command === "logs") {
-    return logs(app.name, region, { since: values.since, search: values.search, follow: values.follow });
+    return logs(scope, region, { since: values.since, search: values.search, follow: values.follow });
   }
-  intro(`${app.name} → AWS account ${account}, ${region}`);
+  intro(`${stage === PRODUCTION ? app.name : `${app.name} (${stage})`} → AWS account ${account}, ${region}`);
 
-  const target = { app, account, region, yes: values.yes };
-  if (command === "env") return env(app.name, region, rest);
+  const target = { app, scope, account, region, yes: values.yes };
+  if (command === "env") return env(scope, region, rest);
   if (command === "domain") return domain(target, rest);
   if (command === "releases") return releases(target);
   if (command === "rollback") return rollback(target, rest[0]);

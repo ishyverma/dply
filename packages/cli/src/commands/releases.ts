@@ -3,16 +3,17 @@ import { KEEP, ReleaseStore, releaseTime, type Release } from "../aws/releases.j
 import { openStack } from "../aws/stack.js";
 import { findState, type State } from "../aws/state.js";
 import { UserError } from "../errors.js";
+import { kindOf } from "../scope.js";
 import type { Target } from "./deploy.js";
 
 export type Live = Awaited<ReturnType<typeof findLive>>;
 
 /** Finds what is live now, without changing anything. */
-export async function findLive({ app, account, region }: Target) {
+export async function findLive({ app, scope, account, region }: Target) {
   const missing = () => new UserError(`No app named "${app.name}" is deployed in ${region}.`, "Check --name and --region.");
-  const state: State | undefined = await findState(account, region);
+  const state: State | undefined = await findState(account, region, kindOf(scope));
   if (!state) throw missing();
-  const stack = await openStack({ name: app.name, account, region, state, program: async () => ({}) });
+  const stack = await openStack({ scope, account, region, state, program: async () => ({}) });
   const outputs = await stack.outputs();
   if (!outputs.release) throw missing();
   const live = outputs.release.value as string;

@@ -13,18 +13,20 @@ import { site } from "../aws/site.js";
 import { openStack, temporaryState } from "../aws/stack.js";
 import { createState, findState } from "../aws/state.js";
 import { buildApp, sizeOf, type Build } from "../build.js";
+import { kindOf, PRODUCTION, type Scope } from "../scope.js";
 import type { Live } from "./releases.js";
 import { describeEstimate } from "../estimate.js";
 
 export interface Target {
   app: App;
+  scope: Scope;
   account: string;
   region: string;
   yes: boolean;
 }
 
-export async function deploy({ app, account, region, yes }: Target, planOnly: boolean): Promise<void> {
-  const env = await listEnv(app.name, region);
+export async function deploy({ app, scope, account, region, yes }: Target, planOnly: boolean): Promise<void> {
+  const env = await listEnv(scope, region);
   const building = spinner();
   building.start("Building the app");
   let output = "";
@@ -39,8 +41,9 @@ export async function deploy({ app, account, region, yes }: Target, planOnly: bo
   building.stop("App built");
 
   const release: Release = { format: 1, id: newReleaseId(), env: pinEnv(env), note: describeCommit(app.dir) };
-  const saved = await findState(account, region);
-  const target = { name: app.name, account, region, program: program(app.name, region, build, release, await readDomains(app.name, region)) };
+  const domains = scope.stage === PRODUCTION ? await readDomains(app.name, region) : { names: [] };
+  const saved = await findState(account, region, kindOf(scope));
+  const target = { scope, account, region, program: program(scope, region, build, release, domains) };
 
   const planning = spinner();
   planning.start("Planning");
@@ -56,15 +59,17 @@ export async function deploy({ app, account, region, yes }: Target, planOnly: bo
   );
   if (found) {
     // The live copy plus every release kept for rollback.
-    log.info(describeEstimate(found, sizeOf(build.folder) * (KEEP + 1), region));
+    log.info(describeEstimate(found, sizeOf(build.folder) * (scope.stage === PRODUCTION ? KEEP + 1 : 1), region));
   } else {
     log.warn("AWS's prices couldn't be loaded, so there is no cost estimate this time.");
   }
   if (planOnly) return outro("Nothing was changed.");
   if (!yes && !(await approve(`Deploy to AWS account ${account}?`))) return outro("Nothing was changed.");
 
-  const stack = saved ? planStack : await openStack({ ...target, state: await createState(account, region) });
+  const stack = saved ? planStack : await openStack({ ...target, state: await createState(account, region, kindOf(scope)) });
   const outputs = await apply(stack, region, "Deploying. The first time takes several minutes", "Deployed");
+  // A preview is replaced by the next push, so there is nothing to roll back to.
+  if (scope.stage !== PRODUCTION) return outro(outputs.url!.value);
   try {
     const store = new ReleaseStore(outputs.bucket!.value, region);
     await store.save(release, build);
@@ -75,13 +80,13 @@ export async function deploy({ app, account, region, yes }: Target, planOnly: bo
   outro(outputs.url!.value);
 }
 
-export function program(name: string, region: string, build: Build, release: Release, domains: Domains) {
-  return async () => ({ ...site(name, region, build, release.env, domains), release: release.id });
+export function program(scope: Scope, region: string, build: Build, release: Release, domains: Domains) {
+  return async () => ({ ...site(scope, region, build, release.env, domains), release: release.id });
 }
 
 /** Deploys a saved build again, for a rollback or a settings change. */
 export async function applySaved(
-  { app, account, region }: Target,
+  { scope, account, region }: Target,
   { state, store }: Pick<Live, "state" | "store">,
   release: Release,
   domains: Domains,
@@ -93,11 +98,11 @@ export async function applySaved(
   const build = await store.load(release.id).finally(() => loading.stop("Saved build ready"));
   try {
     const stack = await openStack({
-      name: app.name,
+      scope,
       account,
       region,
       state,
-      program: program(app.name, region, build, release, domains),
+      program: program(scope, region, build, release, domains),
     });
     return await apply(stack, region, doing, done);
   } finally {

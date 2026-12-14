@@ -20,10 +20,12 @@ export function toAppName(raw: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .slice(0, 24)
     .replace(/^-+|-+$/g, "");
-  if (!/^[a-z]/.test(name)) {
+  // Permissions match names by how they start, so "shop-production" as an app
+  // would fall under the permissions of an app called "shop".
+  if (!/^[a-z]/.test(name) || /-(pull[^-]*|production|github)(-|$)/.test(name)) {
     throw new UserError(
       `"${raw}" can't be used as an app name.`,
-      "Pass a name that starts with a letter, for example --name my-app.",
+      "Pass a name that starts with a letter and doesn't contain -production, -pull or -github, for example --name my-app.",
     );
   }
   return name;
