@@ -8,7 +8,11 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 
 - `dply plan` builds your app and shows what would change. It creates nothing in AWS.
 - `dply deploy` shows the plan, asks for approval and deploys.
-- `dply destroy` removes everything a deploy created.
+- `dply destroy` removes the app, its data and its environment variables.
+- `dply env` sets, lists and removes environment variables.
+- `dply logs` shows, searches and follows what your app printed.
+
+The server, storage, variables and logs have been tested on real AWS. CloudFront and the per-function roles have not yet.
 
 Your app runs on Lambda behind CloudFront, with its files in a private S3 bucket. Nothing it creates has an hourly charge. AWS bills you directly for usage, storage and logs.
 
@@ -25,6 +29,32 @@ node packages/cli/dist/index.js destroy --dir examples/nextjs
 ```
 
 The first run downloads its own copy of Pulumi to `~/.dply`.
+
+## Environment variables
+
+```sh
+dply env set DATABASE_URL          # asks for the value and hides it
+dply env set API_KEY < key.txt     # or reads it from a file
+dply env list                      # names only
+dply env remove API_KEY
+```
+
+Run `dply deploy` after a change. Each deploy uses the exact values that were saved at that moment. Removing a variable is different: it can affect the running app before the next deploy.
+
+Values are encrypted in AWS Parameter Store, which has no extra charge at this size. Two things to know:
+
+- Values are available during the build, and Next.js puts any variable starting with `NEXT_PUBLIC_` into code that visitors can read.
+- Next.js packages a local `.env` file with the server. Keep secrets in `dply env` instead.
+
+## Logs
+
+```sh
+dply logs                          # the last hour
+dply logs --since 1d --search "payment failed"
+dply logs --follow
+```
+
+Logs are kept for 14 days.
 
 ## How it works
 
@@ -44,7 +74,7 @@ The first run downloads its own copy of Pulumi to `~/.dply`.
 ## Limits
 
 - Next.js 16.5 only. Other versions need `--allow-untested`.
-- No custom domains, environment variables, rollback or streaming responses yet.
+- No custom domains, rollback or streaming responses yet.
 - A deploy removes the previous build's files, so a browser tab left open may need a refresh.
 - macOS and Linux only.
 
