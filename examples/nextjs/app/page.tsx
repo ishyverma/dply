@@ -12,6 +12,7 @@ export default async function Home() {
     <main>
       <h1>It works</h1>
       <p>Served from {host}</p>
+      <p>Version {process.env.NEXT_PUBLIC_VERSION ?? "local"}</p>
       <form action={greet}>
         <input name="name" aria-label="Name" />
         <button type="submit">Send</button>

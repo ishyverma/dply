@@ -8,6 +8,7 @@ import { destroy } from "./commands/destroy.js";
 import { env } from "./commands/env.js";
 import { logs } from "./commands/logs.js";
 import { releases } from "./commands/releases.js";
+import { rollback } from "./commands/rollback.js";
 import { UserError } from "./errors.js";
 
 const HELP = `Deploy Next.js to your own AWS account.
@@ -20,6 +21,8 @@ Commands
   destroy    Remove the app, its data and its variables
   env        Manage environment variables:
                env set NAME, env list, env remove NAME
+  rollback   Return to the previous release, or to one you name:
+               rollback [release]
   releases   List saved releases
   logs       Show what your app printed
 
@@ -51,13 +54,14 @@ async function main() {
   });
   const [command, ...rest] = positionals;
   if (values.help || !command) return console.log(HELP);
-  if (!["plan", "deploy", "destroy", "env", "logs", "releases"].includes(command)) {
+  if (!["plan", "deploy", "destroy", "env", "logs", "releases", "rollback"].includes(command)) {
     throw new UserError(`Unknown command "${command}".`, "Run `dply --help` to see the commands.");
   }
-  if (command !== "env" && rest.length > 0) {
-    throw new UserError(`Unexpected "${rest[0]}".`, "To choose a project folder, use --dir.");
+  const extra = command === "env" ? undefined : rest[command === "rollback" ? 1 : 0];
+  if (extra !== undefined) {
+    throw new UserError(`Unexpected "${extra}".`, "To choose a project folder, use --dir.");
   }
-  if (!values.yes && (command === "deploy" || command === "destroy") && !process.stdin.isTTY) {
+  if (!values.yes && ["deploy", "destroy", "rollback"].includes(command) && !process.stdin.isTTY) {
     throw new UserError("This command needs your approval.", "Run it in a terminal, or pass --yes.");
   }
 
@@ -77,6 +81,7 @@ async function main() {
   const target = { app, account, region, yes: values.yes };
   if (command === "env") return env(app.name, region, rest);
   if (command === "releases") return releases(target);
+  if (command === "rollback") return rollback(target, rest[0]);
   if (command === "destroy") return destroy(target);
   return deploy(target, command === "plan");
 }

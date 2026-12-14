@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { chooseRelease, expired, newReleaseId, releaseTime, type Release } from "../src/aws/releases.js";
 import { formatReleases } from "../src/commands/releases.js";
+import { changedVariables } from "../src/commands/rollback.js";
 
 const release = (id: string, note = ""): Release => ({ format: 1, id, env: "", note });
 const saved = [release("20261203000000"), release("20261202000000"), release("20261201000000")];
@@ -28,6 +29,12 @@ test("explains when there is nothing to return to", () => {
   expect(() => chooseRelease(saved, "20261201000000")).toThrow("no earlier release");
   expect(() => chooseRelease(saved, "20261203000000", "20261203000000")).toThrow("already live");
   expect(() => chooseRelease(saved, "20261203000000", "nope")).toThrow("no saved release");
+});
+
+test("names the variables a rollback would change", () => {
+  expect(changedVariables("A:1,B:2,C:1", "A:1,B:1,D:1")).toEqual(["B", "C", "D"]);
+  expect(changedVariables("A:1", "A:1")).toEqual([]);
+  expect(changedVariables("", "")).toEqual([]);
 });
 
 test("marks the live release", () => {

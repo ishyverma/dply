@@ -13,12 +13,14 @@ import {
   CreateBucketCommand,
   DeleteBucketCommand,
   DeleteObjectsCommand,
+  GetObjectCommand,
   ListObjectsV2Command,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { listEnv, pinEnv, removeEnv, setEnv } from "../src/aws/env.js";
 import { server } from "../src/aws/site.js";
 import { openStack } from "../src/aws/stack.js";
+import { chooseRelease, newReleaseId, ReleaseStore, type Release } from "../src/aws/releases.js";
 import { findLogGroup, readLogs } from "../src/aws/logs.js";
 import { createState, getAccount } from "../src/aws/state.js";
 import { buildApp } from "../src/build.js";
@@ -35,8 +37,11 @@ const dir = resolve(import.meta.dirname, "../../../examples/nextjs");
 const account = await getAccount(region);
 let output = "";
 await setEnv(name, region, "GREETING", "first, with = and spaces");
-let env = await listEnv(name, region);
-const build = buildApp(dir, {}, (line) => (output = line));
+const makeRelease = async (version: string) => ({
+  build: buildApp(dir, { NEXT_PUBLIC_VERSION: version }, (line) => (output = line)),
+  release: { format: 1, id: newReleaseId(), env: pinEnv(await listEnv(name, region)), note: version } as Release,
+});
+let { build, release } = await makeRelease("one");
 // Labs block a setting Pulumi reads on new buckets, so this script makes its own.
 const s3 = new S3Client({ region });
 const bucketName = `${name}-${randomBytes(6).toString("hex")}`;
@@ -46,7 +51,7 @@ const stack = await openStack({
   region,
   state: await createState(account, region),
   program: async () => {
-    const { serverUrl, imageUrl, originSecret } = server(name, region, build, pinEnv(env), { roleArn, bucketName });
+    const { serverUrl, imageUrl, originSecret } = server(name, region, build, release.env, { roleArn, bucketName });
     return { serverUrl, imageUrl, originSecret };
   },
 });
@@ -108,11 +113,32 @@ try {
   const changes = again.summary.resourceChanges;
   expect(!changes?.create && !changes?.update && !changes?.delete, "deploying again changes nothing", JSON.stringify(changes));
 
+  const store = new ReleaseStore(bucketName, region);
+  await store.save(release, build);
+  const firstId = release.id;
+
   await setEnv(name, region, "GREETING", "second");
-  env = await listEnv(name, region);
+  ({ build, release } = await makeRelease("two"));
   await stack.up();
+  await store.save(release, build);
   const second = await greeting();
   expect(second === "second", "a changed variable applies on the next deploy", second);
+  // React puts a marker between fixed text and values.
+  const version = async () => (await (await get("/")).text()).match(/Version (?:<!-- -->)?(\w+)/)?.[1];
+  expect((await version()) === "two", "the new version is live");
+
+  console.time("rollback");
+  release = chooseRelease(await store.list(), release.id);
+  build = await store.load(release.id);
+  await stack.up();
+  console.timeEnd("rollback");
+  expect(release.id === firstId, "the previous release is chosen");
+  expect((await version()) === "one", "the old version is live again without a rebuild");
+  expect((await greeting()) === "first, with = and spaces", "its variables have their old values");
+  const uploaded = await s3.send(new GetObjectCommand({ Bucket: bucketName, Key: "_assets/BUILD_ID" }));
+  expect((await uploaded.Body!.transformToString()).trim() === build.id, "its files are back");
+  expect((await store.list()).length === 2, "the newer release is still saved");
+
   const state = JSON.stringify(await stack.exportStack());
   expect(!state.includes("first, with") && !state.includes('"second"'), "values are not in the deploy record");
 } catch (error) {
