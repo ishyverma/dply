@@ -1,0 +1,114 @@
+name: dply
+description: Deploy Next.js to your own AWS account, with a preview for each pull request.
+
+# `dply github setup` creates the roles and writes a workflow that uses this.
+
+inputs:
+  production-role:
+    description: ARN of the AWS role for pushes to the main branch
+    required: true
+  preview-role:
+    description: ARN of the AWS role for pull requests
+    required: true
+  region:
+    description: AWS region
+    required: true
+  name:
+    description: App name
+    required: true
+  dir:
+    description: The app's folder, from the top of the repository
+    default: .
+
+outputs:
+  url:
+    description: The address of the deployed site. Empty after a preview is removed.
+    value: ${{ steps.dply.outputs.url }}
+
+runs:
+  using: composite
+  steps:
+    # Inputs reach every script as variables, never as part of its text.
+    - id: choose
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        CHANGE: ${{ github.event.action }}
+        PRODUCTION_ROLE: ${{ inputs.production-role }}
+        PREVIEW_ROLE: ${{ inputs.preview-role }}
+      run: |
+        action=deploy
+        case "$EVENT" in
+          push | workflow_dispatch) role=$PRODUCTION_ROLE ;;
+          pull_request)
+            role=$PREVIEW_ROLE
+            if [ "$CHANGE" = closed ]; then action=destroy; fi
+            ;;
+          # pull_request_target would run a pull request's code with production's access.
+          *) echo "::error::dply doesn't run on $EVENT. Use push and pull_request."; exit 1 ;;
+        esac
+        echo "role=$role" >> "$GITHUB_OUTPUT"
+        echo "action=$action" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        package-manager-cache: false
+
+    - name: Install dply
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        npm install --global pnpm@12.26.0
+        pnpm install --frozen-lockfile --filter dply-cli
+        pnpm build
+
+    - name: Install the app's dependencies
+      if: steps.choose.outputs.action == 'deploy'
+      shell: bash
+      env:
+        APP_DIR: ${{ inputs.dir }}
+      run: '"$GITHUB_ACTION_PATH/action/install-app.sh" "$APP_DIR" "$GITHUB_WORKSPACE"'
+
+    - name: Sign in to AWS
+      id: aws
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      with:
+        role-to-assume: ${{ steps.choose.outputs.role }}
+        aws-region: ${{ inputs.region }}
+        # Only the next step gets the credentials, not the rest of the job.
+        output-credentials: true
+        output-env-credentials: false
+
+    - name: Run dply
+      id: dply
+      shell: bash
+      env:
+        AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
+        AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
+        ACTION: ${{ steps.choose.outputs.action }}
+        NUMBER: ${{ github.event.pull_request.number }}
+        REGION: ${{ inputs.region }}
+        NAME: ${{ inputs.name }}
+        APP_DIR: ${{ inputs.dir }}
+      run: |
+        node "$GITHUB_ACTION_PATH/packages/cli/dist/index.js" "$ACTION" \
+          --dir="$APP_DIR" --name="$NAME" --region="$REGION" ${NUMBER:+--pr="$NUMBER"} --yes
+
+    - name: Comment on the pull request
+      if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+      # A missing comment shouldn't turn a working deploy red.
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPOSITORY: ${{ github.repository }}
+        NUMBER: ${{ github.event.pull_request.number }}
+        APP: ${{ inputs.name }}
+        ACTION: ${{ steps.choose.outputs.action }}
+        RESULT: ${{ steps.dply.outcome }}
+        URL: ${{ steps.dply.outputs.url }}
+        COMMIT: ${{ github.event.pull_request.head.sha }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: '"$GITHUB_ACTION_PATH/action/comment.sh"'
