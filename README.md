@@ -6,7 +6,7 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 
 ## What works
 
-- `dply plan` builds your app and shows what would change. It creates nothing in AWS.
+- `dply plan` builds your app, then shows what would change and what it may cost. It creates nothing in AWS.
 - `dply deploy` shows the plan, asks for approval and deploys.
 - `dply destroy` removes the app, its data and its environment variables.
 - `dply env` sets, lists and removes environment variables.
@@ -30,6 +30,25 @@ node packages/cli/dist/index.js destroy --dir examples/nextjs
 ```
 
 The first run downloads its own copy of Pulumi to `~/.dply`.
+
+### Without paying
+
+AWS gives [new customers](https://aws.amazon.com/free/faqs/) $100 in credits and a free plan that lasts up to six months. Most people don't need a card to sign up, and AWS says it won't charge you unless you move to a paid plan. You can't get it if you already have an AWS account or had one before. AWS limits the free plan to selected services, and dply has not been tested on it yet.
+
+When the plan ends, AWS closes the account unless you upgrade. Use it for testing, not for a site you want to keep.
+
+## Costs
+
+`dply plan` estimates the monthly bill at four traffic levels, using AWS's current prices for your region. For the example app in `us-east-1` on 14 December 2026:
+
+| Page views a month | With AWS's free monthly use | Without it |
+| --- | --- | --- |
+| None | Under $0.01 | $0.33 |
+| 100,000 | $0.06 | $2.26 |
+| 1 million | $0.53 | $19.61 |
+| 10 million | $91.45 | $193.08 |
+
+The free use is shared by everything in your AWS account. The numbers assume 0.2 seconds of server time and 100 KB per view, so a heavier app costs more. They leave out your database, image resizing and tax.
 
 ## Environment variables
 
