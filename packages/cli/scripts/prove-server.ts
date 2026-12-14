@@ -16,7 +16,7 @@ import {
   ListObjectsV2Command,
   S3Client,
 } from "@aws-sdk/client-s3";
-import { listEnv, removeEnv, setEnv } from "../src/aws/env.js";
+import { listEnv, pinEnv, removeEnv, setEnv } from "../src/aws/env.js";
 import { server } from "../src/aws/site.js";
 import { openStack } from "../src/aws/stack.js";
 import { findLogGroup, readLogs } from "../src/aws/logs.js";
@@ -46,7 +46,7 @@ const stack = await openStack({
   region,
   state: await createState(account, region),
   program: async () => {
-    const { serverUrl, imageUrl, originSecret } = server(name, region, build, env, { roleArn, bucketName });
+    const { serverUrl, imageUrl, originSecret } = server(name, region, build, pinEnv(env), { roleArn, bucketName });
     return { serverUrl, imageUrl, originSecret };
   },
 });

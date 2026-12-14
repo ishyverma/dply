@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as pulumi from "@pulumi/pulumi";
 import { beforeAll, expect, test } from "vitest";
+import { pinEnv } from "../src/aws/env.js";
 import type { Build } from "../src/build.js";
 
 interface Made {
@@ -38,6 +39,7 @@ beforeAll(async () => {
   const code = { zip: join(dir, "hello.txt"), handler: "index.handler" };
   const build: Build = {
     id: "build-1",
+    folder: dir,
     server: code,
     image: code,
     revalidate: code,
@@ -46,7 +48,7 @@ beforeAll(async () => {
     behaviors: [{ pattern: "_next/*", origin: "s3" }],
   };
   const { site } = await import("../src/aws/site.js");
-  site("demo", "us-east-1", build, [{ name: "API_KEY", value: "top-secret", version: 3 }]);
+  site("demo", "us-east-1", build, pinEnv([{ name: "API_KEY", value: "top-secret", version: 3 }]));
   await new Promise((done) => setTimeout(done, 500));
 });
 

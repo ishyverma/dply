@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { z } from "zod";
@@ -24,6 +24,8 @@ export type Origin = "s3" | "default" | "imageOptimizer";
 
 export interface Build {
   id: string;
+  /** The folder that holds every file below. */
+  folder: string;
   /** Path to a zip and the handler inside it. */
   server: { zip: string; handler: string };
   image: { zip: string; handler: string };
@@ -133,29 +135,48 @@ export function buildApp(dir: string, env: Record<string, string>, log: (line: s
   return packageBuild(dir);
 }
 
+/** Collects everything a deploy needs in one folder, so it can be saved and deployed again later. */
 export function packageBuild(dir: string): Build {
   const root = join(dir, ".open-next");
   const output = parseOutput(JSON.parse(readFileSync(join(root, "open-next.output.json"), "utf8")));
-  const zips = join(root, "dply");
-  rmSync(zips, { recursive: true, force: true });
-  mkdirSync(zips, { recursive: true });
+  const target = join(root, "dply");
+  rmSync(target, { recursive: true, force: true });
+  mkdirSync(target, { recursive: true });
 
   writeFileSync(join(dir, output.origins.default.bundle, "dply-guard.mjs"), GUARD);
 
   const zip = (name: string, source: { bundle: string; handler: string }) => {
-    const file = join(zips, `${name}.zip`);
     // -y keeps symlinks, which pnpm's node_modules layout depends on.
-    execFileSync("zip", ["-qryX", file, "."], { cwd: join(dir, source.bundle) });
-    return { zip: file, handler: source.handler };
+    execFileSync("zip", ["-qryX", join(target, `${name}.zip`), "."], { cwd: join(dir, source.bundle) });
+    return { zip: `${name}.zip`, handler: source.handler };
   };
-
-  return {
+  const saved: Omit<Build, "folder"> = {
     id: readFileSync(join(root, "assets/BUILD_ID"), "utf8").trim(),
     server: { ...zip("server", output.origins.default), handler: "dply-guard.handler" },
     image: zip("image", output.origins.imageOptimizer),
     revalidate: zip("revalidate", output.additionalProps.revalidationFunction),
     seed: zip("seed", output.additionalProps.initializationFunction),
-    copy: output.origins.s3.copy.map((c) => ({ ...c, from: join(dir, c.from) })),
+    copy: output.origins.s3.copy.map((c) => {
+      cpSync(join(dir, c.from), join(target, "files", c.to), { recursive: true });
+      return { ...c, from: `files/${c.to}` };
+    }),
     behaviors: output.behaviors,
+  };
+  writeFileSync(join(target, "build.json"), JSON.stringify(saved));
+  return loadBuild(target);
+}
+
+/** Reads a folder made by packageBuild. */
+export function loadBuild(folder: string): Build {
+  const saved = JSON.parse(readFileSync(join(folder, "build.json"), "utf8")) as Omit<Build, "folder">;
+  const code = (c: Build["server"]) => ({ ...c, zip: join(folder, c.zip) });
+  return {
+    ...saved,
+    folder,
+    server: code(saved.server),
+    image: code(saved.image),
+    revalidate: code(saved.revalidate),
+    seed: code(saved.seed),
+    copy: saved.copy.map((c) => ({ ...c, from: join(folder, c.from) })),
   };
 }

@@ -5,7 +5,7 @@ import * as pulumi from "@pulumi/pulumi";
 import * as random from "@pulumi/random";
 import mime from "mime";
 import type { Build, Origin } from "../build.js";
-import { envPath, pinEnv, type EnvVar } from "./env.js";
+import { envPath } from "./env.js";
 
 // IDs of policies that AWS manages and publishes.
 const CACHING_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
@@ -48,15 +48,15 @@ function listFiles(dir: string): string[] {
     .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join("/"));
 }
 
-export function site(name: string, region: string, build: Build, env: EnvVar[]) {
+export function site(name: string, region: string, build: Build, env: string) {
   return cdn(name, build, server(name, region, build, env));
 }
 
 /**
- * Storage and functions. Each function gets its own narrow role, unless the
+ * Storage and functions. `env` is the output of pinEnv. Each function gets its own narrow role, unless the
  * account restricts that and existing resources are given.
  */
-export function server(name: string, region: string, build: Build, env: EnvVar[], options: ExistingResources = {}) {
+export function server(name: string, region: string, build: Build, env: string, options: ExistingResources = {}) {
   const bucket = options.bucketName
     ? {
         id: options.bucketName,
@@ -173,7 +173,7 @@ export function server(name: string, region: string, build: Build, env: EnvVar[]
       REVALIDATION_QUEUE_REGION: region,
       DPLY_ORIGIN_SECRET: originSecret.result,
       DPLY_ENV_PATH: envPath(name),
-      DPLY_ENV: pinEnv(env),
+      DPLY_ENV: env,
     },
     allow: [
       {

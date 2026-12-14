@@ -5,7 +5,7 @@ import { confirm, intro, isCancel, log, outro, spinner, text } from "@clack/prom
 import { loadApp } from "./app.js";
 import { site } from "./aws/site.js";
 import { openStack, temporaryState } from "./aws/stack.js";
-import { listEnv, removeEnv } from "./aws/env.js";
+import { listEnv, pinEnv, removeEnv } from "./aws/env.js";
 import { createState, findState, getAccount } from "./aws/state.js";
 import { buildApp } from "./build.js";
 import { env as envCommand } from "./commands/env.js";
@@ -92,7 +92,7 @@ async function main() {
   }
   building.stop("App built");
 
-  const program = async () => site(app.name, region, build, env);
+  const program = async () => site(app.name, region, build, pinEnv(env));
   const saved = await findState(account, region);
   const target = { name: app.name, account, region, program };
 
