@@ -5,11 +5,13 @@ import { confirm, isCancel, log, outro, spinner } from "@clack/prompts";
 import type { OutputMap, Stack } from "@pulumi/pulumi/automation/index.js";
 import type { App } from "../app.js";
 import { listEnv, pinEnv } from "../aws/env.js";
-import { newReleaseId, ReleaseStore, type Release } from "../aws/releases.js";
+import { fetchPrices } from "../aws/prices.js";
+import { KEEP, newReleaseId, ReleaseStore, type Release } from "../aws/releases.js";
 import { site } from "../aws/site.js";
 import { openStack, temporaryState } from "../aws/stack.js";
 import { createState, findState } from "../aws/state.js";
-import { buildApp, type Build } from "../build.js";
+import { buildApp, sizeOf, type Build } from "../build.js";
+import { describeEstimate } from "../estimate.js";
 
 export interface Target {
   app: App;
@@ -39,14 +41,22 @@ export async function deploy({ app, account, region, yes }: Target, planOnly: bo
 
   const planning = spinner();
   planning.start("Planning");
+  // A missing estimate shouldn't stop a deploy.
+  const prices = fetchPrices(region).catch(() => undefined);
   const planStack = await openStack({ ...target, state: saved ?? temporaryState() });
   const plan = await planStack.preview();
+  const found = await prices;
   planning.stop("Plan ready");
   const count = (kind: string) => plan.changeSummary[kind as keyof typeof plan.changeSummary] ?? 0;
   log.info(
-    `Create ${count("create")}, change ${count("update")}, replace ${count("replace")}, remove ${count("delete")}\n` +
-      "Idle cost: no hourly charges. Storage, logs and traffic are billed by AWS.",
+    `Create ${count("create")}, change ${count("update")}, replace ${count("replace")}, remove ${count("delete")}`,
   );
+  if (found) {
+    // The live copy plus every release kept for rollback.
+    log.info(describeEstimate(found, sizeOf(build.folder) * (KEEP + 1), region));
+  } else {
+    log.warn("AWS's prices couldn't be loaded, so there is no cost estimate this time.");
+  }
   if (planOnly) return outro("Nothing was changed.");
   if (!yes && !(await approve(`Deploy to AWS account ${account}?`))) return outro("Nothing was changed.");
 

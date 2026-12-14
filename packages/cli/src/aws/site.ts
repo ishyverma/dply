@@ -5,6 +5,7 @@ import * as pulumi from "@pulumi/pulumi";
 import * as random from "@pulumi/random";
 import mime from "mime";
 import type { Build, Origin } from "../build.js";
+import { SERVER_GB } from "../estimate.js";
 import { envPath } from "./env.js";
 
 // IDs of policies that AWS manages and publishes.
@@ -162,7 +163,7 @@ export function server(name: string, region: string, build: Build, env: string, 
   const originSecret = new random.RandomPassword("origin-secret", { length: 48, special: false });
 
   const app = lambda("server", build.server, {
-    memory: 1024,
+    memory: SERVER_GB * 1024,
     timeout: 30,
     env: {
       CACHE_BUCKET_NAME: bucket.bucket,
