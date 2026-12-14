@@ -11,6 +11,7 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 - `dply destroy` removes the app, its data and its environment variables.
 - `dply env` sets, lists and removes environment variables.
 - `dply rollback` returns to an earlier release without a rebuild.
+- `dply domain` connects your own domain name, with HTTPS.
 - `dply logs` shows, searches and follows what your app printed.
 
 ### How it has been tested
@@ -20,6 +21,7 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 | Server, storage, variables, releases and logs | Yes | Yes |
 | CloudFront and the per-function roles | Not yet | Yes |
 | `deploy`, `rollback` and `destroy` from start to finish | Not yet | Yes |
+| Custom domains, with made-up names and certificates | Not yet | Yes |
 | CloudFront caching, image resizing and automatic page refresh | Not yet | Not possible |
 
 In the Floci runs, a small forwarder connected CloudFront to the server, because Floci can't do that itself.
@@ -75,6 +77,26 @@ Values are encrypted in AWS Parameter Store, which has no extra charge at this s
 - Values are available during the build, and Next.js puts any variable starting with `NEXT_PUBLIC_` into code that visitors can read.
 - Next.js packages a local `.env` file with the server. Keep secrets in `dply env` instead.
 
+## Custom domains
+
+```sh
+dply domain add shop.example.com     # shows a DNS record that proves you own the domain
+dply domain add shop.example.com     # run it again once the record is added
+dply domain                          # check whether your domains are working
+dply domain remove shop.example.com
+```
+
+Connecting a domain takes two records at the company where you manage your DNS:
+
+1. One proves you own the domain, so AWS can make a free certificate. Keep it there, because AWS uses it to renew.
+2. One sends visitors to your site. Add it after the command says the domain is connected, so visitors never see a certificate error.
+
+If the name already points somewhere, the command shows the old record next to the new one. It never changes your DNS itself.
+
+A root domain such as `example.com` needs a DNS provider that offers ALIAS, ANAME or flattened CNAME records. If yours doesn't, use `www.example.com`.
+
+Deploys and rollbacks keep your domains. `dply destroy` disconnects them.
+
 ## Rollback
 
 ```sh
@@ -116,7 +138,8 @@ Logs are kept for 14 days.
 ## Limits
 
 - Next.js 16.5 only. Other versions need `--allow-untested`.
-- No custom domains or streaming responses yet.
+- No streaming responses yet.
+- No redirects between domains, such as from `example.com` to `www.example.com`.
 - A deploy or rollback removes the other build's live files, so a browser tab left open may need a refresh.
 - macOS and Linux only.
 
