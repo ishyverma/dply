@@ -19,6 +19,7 @@ import {
 import { listEnv, removeEnv, setEnv } from "../src/aws/env.js";
 import { server } from "../src/aws/site.js";
 import { openStack } from "../src/aws/stack.js";
+import { findLogGroup, readLogs } from "../src/aws/logs.js";
 import { createState, getAccount } from "../src/aws/state.js";
 import { buildApp } from "../src/build.js";
 
@@ -91,6 +92,15 @@ try {
   await rendered({ "x-prerender-revalidate": manifest.preview.previewModeId });
   const after = await rendered();
   expect(before !== undefined && before !== after, "a refreshed page is saved and served", `${before} ${after}`);
+
+  // New lines can take a few seconds to reach CloudWatch.
+  const group = await findLogGroup(name, region);
+  const follow = readLogs({ group, region, start: Date.now() - 600_000, search: "greeting requested", follow: true });
+  const line = await Promise.race([
+    follow.next(),
+    new Promise<undefined>((done) => setTimeout(done, 60_000)),
+  ]);
+  expect(line?.value?.message?.includes("greeting requested") ?? false, "app output appears in the logs");
 
   console.time("no-change deploy");
   const again = await stack.up();

@@ -1,4 +1,5 @@
 export function GET() {
+  console.log("greeting requested");
   return Response.json({ greeting: process.env.GREETING ?? null });
 }
 

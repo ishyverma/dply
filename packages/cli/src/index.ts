@@ -9,6 +9,7 @@ import { listEnv, removeEnv } from "./aws/env.js";
 import { createState, findState, getAccount } from "./aws/state.js";
 import { buildApp } from "./build.js";
 import { env as envCommand } from "./commands/env.js";
+import { logs } from "./commands/logs.js";
 import { UserError } from "./errors.js";
 
 const HELP = `Deploy Next.js to your own AWS account.
@@ -21,6 +22,7 @@ Commands
   destroy    Remove the app, its data and its variables
   env        Manage environment variables:
                env set NAME, env list, env remove NAME
+  logs       Show what your app printed
 
 Options
   --dir <folder>      Project folder (default: the current folder)
@@ -28,6 +30,9 @@ Options
   --region <region>   AWS region (default: AWS_REGION or us-east-1)
   --yes               Skip the approval question
   --allow-untested    Allow a Next.js version we haven't tested
+  --since <time>      Logs from the last 30m, 2h or 1d (default: 1h)
+  --search <text>     Only logs containing this text
+  --follow            Keep showing new logs. Press Ctrl+C to stop
   --help              Show this help`;
 
 async function main() {
@@ -39,12 +44,15 @@ async function main() {
       region: { type: "string" },
       yes: { type: "boolean", default: false },
       "allow-untested": { type: "boolean", default: false },
+      since: { type: "string", default: "1h" },
+      search: { type: "string" },
+      follow: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
   });
   const [command, ...rest] = positionals;
   if (values.help || !command) return console.log(HELP);
-  if (!["plan", "deploy", "destroy", "env"].includes(command)) {
+  if (!["plan", "deploy", "destroy", "env", "logs"].includes(command)) {
     throw new UserError(`Unknown command "${command}".`, "Run `dply --help` to see the commands.");
   }
   if (command !== "env" && rest.length > 0) {
@@ -61,6 +69,10 @@ async function main() {
     allowUntested: values["allow-untested"] || !["plan", "deploy"].includes(command),
   });
   const account = await getAccount(region);
+  // No banner, so logs can be piped to other tools.
+  if (command === "logs") {
+    return logs(app.name, region, { since: values.since, search: values.search, follow: values.follow });
+  }
   intro(`${app.name} → AWS account ${account}, ${region}`);
 
   if (command === "env") return envCommand(app.name, region, rest);
