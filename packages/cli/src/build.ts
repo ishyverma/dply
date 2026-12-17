@@ -38,6 +38,8 @@ export interface Settings {
   /** Seconds a request may take. */
   timeout?: number;
   redirects?: Redirect[];
+  /** Added to every response. */
+  headers?: Record<string, string>;
 }
 
 export interface NextBuild extends Settings {
