@@ -24,7 +24,7 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 | CloudFront and the per-function roles | Not yet | Yes |
 | `deploy`, `rollback` and `destroy` from start to finish | Not yet | Yes |
 | Custom domains, with made-up names and certificates | Not yet | Yes |
-| `doctor` checks of the AWS account and the live site | Not yet | Not yet |
+| `doctor` checks of the AWS account and the live site, except an invalid certificate | Not yet | Yes |
 | CloudFront caching, image resizing and automatic page refresh | Not yet | Not possible |
 
 In the Floci runs, a small forwarder connected CloudFront to the server, because Floci can't do that itself.
