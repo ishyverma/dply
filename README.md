@@ -7,6 +7,7 @@ Deploy web apps to your own AWS account, without learning AWS first: Next.js, No
 ## What works
 
 - `dply init` writes a `dply.json` with your app's settings, such as memory, timeout and how to build and start it.
+- `dply.json` also sets redirects, response headers and scheduled jobs.
 - `dply plan` builds your app, then shows what would change and what it may cost. It creates nothing in AWS.
 - `dply deploy` shows the plan, asks for approval and deploys. Give it a GitHub link to deploy a repository without downloading it yourself.
 - `dply destroy` removes the app, its data and its environment variables.
@@ -29,6 +30,9 @@ Deploy web apps to your own AWS account, without learning AWS first: Next.js, No
 | CloudFront caching, image resizing and automatic page refresh | Not yet | Not possible |
 | Node.js and Go servers: `deploy`, requests, variables, logs, rollback, `doctor` | Not yet | Yes |
 | Settings from `dply.json`, including after a rollback | Not yet | Yes |
+| Static sites: files, `/about` paths and the cost estimate | Not yet | Yes |
+| Scheduled jobs: the schedule, the call, and refusing a faked `x-dply-cron` | Not yet | Yes, by sending the schedule's own call |
+| Redirects and headers: CloudFront accepts them | Not yet | Yes. What visitors see is tested by running the function's code |
 
 In the Floci runs, a small forwarder connected CloudFront to the server, because Floci can't do that itself. The Node.js and Go servers were sent requests through Lambda directly.
 
