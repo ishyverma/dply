@@ -45,3 +45,14 @@ test("refuses more than CloudFront can hold", () => {
   const many = Array.from({ length: 50 }, (_, i) => ({ from: `/a-very-long-old-address-number-${i}-${"x".repeat(150)}`, to: "/new" }));
   expect(() => withRedirects(SERVER_VIEWER_REQUEST, many)).toThrow("too long for CloudFront");
 });
+
+test("works with the Next.js function too", async () => {
+  const { createRequire } = await import("node:module");
+  const { VIEWER_REQUEST } = await import("../src/aws/site.js");
+  const code = withRedirects(VIEWER_REQUEST, [{ host: "www.example.com", to: "https://example.com/*" }]);
+  const handler = runInNewContext(`${code}; handler`, { require: createRequire(import.meta.url) });
+  const request = (host: string) => ({ request: { uri: "/menu", querystring: {}, cookies: {}, headers: { host: { value: host } } } });
+  expect(location(handler(request("www.example.com")))).toBe("308 https://example.com/menu");
+  // Other hosts get Next.js's own cache key, as before.
+  expect(handler(request("example.com")).headers["x-open-next-cache-key"].value).toMatch(/^[0-9a-f]{32}$/);
+});

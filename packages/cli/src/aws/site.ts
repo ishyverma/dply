@@ -282,7 +282,7 @@ function cdn(scope: Scope, build: NextBuild, backend: ReturnType<typeof server>,
 
   const viewerRequest = new aws.cloudfront.Function("viewer-request", {
     runtime: "cloudfront-js-2.0",
-    code: VIEWER_REQUEST,
+    code: withRedirects(VIEWER_REQUEST, build.redirects),
   });
 
   const pageCache = new aws.cloudfront.CachePolicy("pages", {
