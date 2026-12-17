@@ -241,15 +241,16 @@ test.skipIf(!hasGo)("deploys the Go program named in start", () => {
   expect(() => buildGo(dir, "multi", {}, () => {}, { start: "./cmd/web" })).toThrow("isn't a Go program in this module");
 }, 120_000);
 
-test("memory and timeout are saved with the build, so a rollback brings them back", async () => {
+test("memory, timeout and redirects are saved with the build, so a rollback brings them back", async () => {
   const { saveSettings } = await import("../src/build-server.js");
   const { loadBuild } = await import("../src/build.js");
   const dir = folder("dply-settings-");
   write(dir, "package.json", JSON.stringify({ name: "s", main: "index.js" }));
   write(dir, "index.js", "");
-  const build = saveSettings(await buildNode(dir, {}, () => {}), { memory: 2048, timeout: 45 });
-  expect(build).toMatchObject({ memory: 2048, timeout: 45 });
-  expect(loadBuild(build.folder)).toMatchObject({ kind: "server", memory: 2048, timeout: 45 });
+  const redirects = [{ from: "/old", to: "/new" }];
+  const build = saveSettings(await buildNode(dir, {}, () => {}), { memory: 2048, timeout: 45, redirects });
+  expect(build).toMatchObject({ memory: 2048, timeout: 45, redirects });
+  expect(loadBuild(build.folder)).toMatchObject({ kind: "server", memory: 2048, timeout: 45, redirects });
   // Unset settings stay out, so the defaults apply.
   expect(loadBuild(saveSettings(await buildNode(dir, {}, () => {}), {}).folder)).not.toHaveProperty("memory");
 }, 60_000);

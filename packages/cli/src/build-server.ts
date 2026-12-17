@@ -252,7 +252,8 @@ export async function buildFor(app: App, env: Record<string, string>, log: (line
       : app.kind === "node"
         ? await buildNode(app.dir, env, log, app.config)
         : buildApp(app.dir, env, log);
-  return saveSettings(build, { memory: app.config.memory, timeout: app.config.timeout });
+  const { memory, timeout, redirects } = app.config;
+  return saveSettings(build, { memory, timeout, redirects });
 }
 
 /** Records the settings in build.json, which every saved release keeps. */

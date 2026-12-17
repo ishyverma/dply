@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFi
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { z } from "zod";
+import type { Redirect } from "./config.js";
 import { UserError } from "./errors.js";
 
 const fn = z.object({ handler: z.string(), bundle: z.string() });
@@ -36,6 +37,7 @@ export interface Settings {
   memory?: number;
   /** Seconds a request may take. */
   timeout?: number;
+  redirects?: Redirect[];
 }
 
 export interface NextBuild extends Settings {
