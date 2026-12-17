@@ -92,6 +92,18 @@
         ],
         "additionalProperties": false
       }
+    },
+    "headers": {
+      "description": "Headers added to every response, such as Content-Security-Policy or X-Frame-Options. They replace the app's own.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1783
+      }
     }
   },
   "additionalProperties": false,

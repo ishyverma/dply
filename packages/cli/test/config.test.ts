@@ -82,3 +82,13 @@ test("checks redirects", () => {
   expect(bad({ from: "/old", to: "/new/*" })).toThrow("needs a * at the end of from");
   expect(bad({ host: "https://www.example.com", to: "/" })).toThrow("without https://");
 });
+
+test("checks headers", () => {
+  const headers = { "X-Frame-Options": "DENY", "Permissions-Policy": "camera=()" };
+  expect(parseConfig({ headers }).headers).toEqual(headers);
+  expect(() => parseConfig({ headers: { "Bad Name": "x" } })).toThrow("only letters, numbers and dashes");
+  expect(() => parseConfig({ headers: { "X-A": "1", "x-a": "2" } })).toThrow("only once");
+  const eleven = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`X-H${i}`, "1"]));
+  expect(() => parseConfig({ headers: eleven })).toThrow("at most 10");
+  expect(() => parseConfig({ headers: { "X-Empty": "" } })).toThrow("mistake");
+});

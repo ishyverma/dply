@@ -96,6 +96,20 @@ export const configSchema = z
       .max(50)
       .optional()
       .describe("Send visitors from one address to another, such as from www.example.com to example.com. Checked in order."),
+    headers: z
+      .record(z.string(), z.string().min(1).max(1783))
+      // Checked here rather than on the key, so the message reaches the user.
+      .refine(
+        (headers) => Object.keys(headers).every((name) => /^[A-Za-z0-9-]+$/.test(name)),
+        "A header name has only letters, numbers and dashes.",
+      )
+      .refine((headers) => Object.keys(headers).length <= 10, "Use at most 10 headers.")
+      .refine(
+        (headers) => new Set(Object.keys(headers).map((name) => name.toLowerCase())).size === Object.keys(headers).length,
+        "Each header can appear only once, whatever its capitals.",
+      )
+      .optional()
+      .describe("Headers added to every response, such as Content-Security-Policy or X-Frame-Options. They replace the app's own."),
   })
   .describe("Settings for deploying this app with dply.");
 
