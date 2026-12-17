@@ -56,6 +56,9 @@ test("dply init writes the settings dply would use anyway", () => {
     // It passes its own checks.
     expect(parseConfig(config)).toEqual(config);
     expect(initialConfig({ dir, name: "web", kind: "go" })).not.toHaveProperty("start");
+    const site = initialConfig({ dir, name: "site", kind: "static" });
+    expect(site).toEqual({ $schema: expect.any(String), name: "site", type: "static" });
+    expect(parseConfig(site)).toEqual(site);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

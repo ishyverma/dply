@@ -15,6 +15,8 @@ export function initialConfig(app: Required<Pick<App, "dir" | "name" | "kind">>)
     const entry = pkg.scripts?.start ? undefined : findEntry(pkg, (file) => existsSync(join(app.dir, file)));
     if (entry) config.start = `node ${entry}`;
   }
+  // A static site has no server to size.
+  if (app.kind === "static") return config;
   return { ...config, memory: DEFAULT_MEMORY, timeout: DEFAULT_TIMEOUT };
 }
 

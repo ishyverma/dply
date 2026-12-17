@@ -96,7 +96,8 @@ function remote(target: Target): Promise<Finding[]>[] {
       const live = await deployed();
       return live ? domains(target, live) : [];
     }),
-    attempt("the logs", async () => ((await deployed()) ? logs(target) : [])),
+    // A static site has no server, so nothing to read.
+    attempt("the logs", async () => ((await deployed()) && target.app.kind !== "static" ? logs(target) : [])),
   ];
 }
 

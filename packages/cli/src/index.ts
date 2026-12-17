@@ -131,6 +131,9 @@ async function main() {
   const account = await getAccount(region);
   // No banner, so logs can be piped to other tools.
   if (command === "logs") {
+    if (app.kind === "static") {
+      throw new UserError("A static site has no server, so it has no logs.", "Visits to its files show in CloudFront's reports in the AWS console.");
+    }
     return logs(scope, region, { since: values.since, search: values.search, follow: values.follow });
   }
   const heading = `${stage === PRODUCTION ? app.name : `${app.name} (${stage})`} → AWS account ${account}, ${region}`;
