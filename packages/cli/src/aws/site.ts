@@ -4,7 +4,7 @@ import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 import * as random from "@pulumi/random";
 import mime from "mime";
-import type { Build, NextBuild, Origin, ServerBuild } from "../build.js";
+import type { Build, NextBuild, Origin, ServerBuild, StaticBuild } from "../build.js";
 import { DEFAULT_MEMORY, DEFAULT_TIMEOUT, type Cron } from "../config.js";
 import { awsCron } from "../cron.js";
 import { resourcePrefix, type Scope } from "../scope.js";
@@ -63,6 +63,7 @@ export interface SiteOptions {
 
 export function site(scope: Scope, region: string, build: Build, env: string, options: SiteOptions = {}) {
   if (build.kind === "server") return service(scope, region, build, env, options);
+  if (build.kind === "static") return staticSite(scope, build, options);
   const backend = server(scope, region, build, env, { boundaryArn: options.boundaryArn });
   const domains = options.domains ?? { names: [] };
   const outputs = cdn(scope, build, backend, domains);
@@ -602,6 +603,120 @@ export function service(scope: Scope, region: string, build: ServerBuild, env: s
   });
 
   schedules(scope, app, build.crons, originSecret.result, domains.names[0] ?? distribution.domainName, options.boundaryArn);
+
+  return {
+    url: domains.names.length ? `https://${domains.names[0]}` : pulumi.interpolate`https://${distribution.domainName}`,
+    cdnDomain: distribution.domainName,
+    distributionId: distribution.id,
+    bucket: bucket.bucket,
+  };
+}
+
+/**
+ * Lets /about find /about/index.html, as most static site tools expect. Paths
+ * with a file extension are left alone.
+ */
+export const STATIC_VIEWER_REQUEST = `function handler(event) {
+  var request = event.request;
+  var uri = request.uri;
+  if (uri.endsWith("/")) request.uri = uri + "index.html";
+  else if (uri.split("/").pop().indexOf(".") === -1) request.uri = uri + "/index.html";
+  return request;
+}`;
+
+/** Files whose names change when they do, so browsers may keep them for a year. */
+const HASHED = /(^|\/)(assets|_astro|static)\/.*[.-][A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
+
+/** A site of files only: a private bucket behind CloudFront, with no server to pay for. */
+export function staticSite(scope: Scope, build: StaticBuild, options: SiteOptions = {}) {
+  const prefix = resourcePrefix(scope);
+  const domains = options.domains ?? { names: [] };
+  const bucket = new aws.s3.Bucket("files", { bucketPrefix: `${prefix}-`, forceDestroy: true });
+  new aws.s3.BucketPublicAccessBlock("files", {
+    bucket: bucket.id,
+    blockPublicAcls: true,
+    blockPublicPolicy: true,
+    ignorePublicAcls: true,
+    restrictPublicBuckets: true,
+  });
+  const uploads = listFiles(build.files).map(
+    (file) =>
+      new aws.s3.BucketObjectv2(`_assets/${file}`, {
+        bucket: bucket.id,
+        key: `_assets/${file}`,
+        source: new pulumi.asset.FileAsset(join(build.files, file)),
+        contentType: mime.getType(file) ?? "application/octet-stream",
+        cacheControl: HASHED.test(file) ? "public,max-age=31536000,immutable" : "public,max-age=0,s-maxage=86400,must-revalidate",
+      }),
+  );
+
+  const access = new aws.cloudfront.OriginAccessControl("files", {
+    name: pulumi.interpolate`${bucket.bucket}-files`,
+    originAccessControlOriginType: "s3",
+    signingBehavior: "always",
+    signingProtocol: "sigv4",
+  });
+  const viewerRequest = new aws.cloudfront.Function("viewer-request", {
+    runtime: "cloudfront-js-2.0",
+    code: withRedirects(STATIC_VIEWER_REQUEST, build.redirects),
+  });
+  const headers = headersPolicy(build.headers);
+  // The bucket answers 403 for a missing file, because CloudFront may not list it.
+  const page = (path: string, status: number) =>
+    [403, 404].map((errorCode) => ({ errorCode, responseCode: status, responsePagePath: path, errorCachingMinTtl: 0 }));
+
+  const distribution = new aws.cloudfront.Distribution(
+    "cdn",
+    {
+      enabled: true,
+      comment: `dply: ${prefix}`,
+      httpVersion: "http2and3",
+      isIpv6Enabled: true,
+      priceClass: "PriceClass_100",
+      defaultRootObject: "index.html",
+      origins: [
+        {
+          originId: "s3",
+          domainName: bucket.bucketRegionalDomainName,
+          originPath: "/_assets",
+          originAccessControlId: access.id,
+        },
+      ],
+      defaultCacheBehavior: {
+        targetOriginId: "s3",
+        viewerProtocolPolicy: "redirect-to-https",
+        compress: true,
+        allowedMethods: ["GET", "HEAD"],
+        cachedMethods: ["GET", "HEAD"],
+        cachePolicyId: CACHING_OPTIMIZED,
+        responseHeadersPolicyId: headers?.id,
+        functionAssociations: [{ eventType: "viewer-request", functionArn: viewerRequest.arn }],
+      },
+      customErrorResponses: build.spa ? page("/index.html", 200) : build.notFound ? page("/404.html", 404) : [],
+      restrictions: { geoRestriction: { restrictionType: "none" } },
+      aliases: domains.names,
+      viewerCertificate: domains.names.length
+        ? { acmCertificateArn: domains.certificate, sslSupportMethod: "sni-only", minimumProtocolVersion: "TLSv1.2_2021" }
+        : { cloudfrontDefaultCertificate: true },
+    },
+    { dependsOn: uploads },
+  );
+
+  new aws.s3.BucketPolicy("files", {
+    bucket: bucket.id,
+    policy: pulumi.jsonStringify({
+      Version: "2012-10-17",
+      Statement: [
+        {
+          Effect: "Allow",
+          Principal: { Service: "cloudfront.amazonaws.com" },
+          Action: "s3:GetObject",
+          Resource: pulumi.interpolate`${bucket.arn}/_assets/*`,
+          Condition: { StringEquals: { "AWS:SourceArn": distribution.arn } },
+        },
+      ],
+    }),
+  });
 
   return {
     url: domains.names.length ? `https://${domains.names[0]}` : pulumi.interpolate`https://${distribution.domainName}`,

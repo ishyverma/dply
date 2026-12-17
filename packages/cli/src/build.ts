@@ -29,7 +29,7 @@ export interface Code {
   handler: string;
 }
 
-export type Build = NextBuild | ServerBuild;
+export type Build = NextBuild | ServerBuild | StaticBuild;
 
 /** Saved with each build, so a rollback also returns to that release's settings. */
 export interface Settings {
@@ -55,6 +55,19 @@ export interface NextBuild extends Settings {
   seed: { zip: string; handler: string };
   copy: { from: string; to: string; cached: boolean }[];
   behaviors: { pattern: string; origin: Origin }[];
+}
+
+/** Files only, served from S3 through CloudFront. */
+export interface StaticBuild extends Settings {
+  kind: "static";
+  id: string;
+  folder: string;
+  /** The folder holding the site's files. */
+  files: string;
+  /** Whether unknown paths get index.html, for apps that route in the browser. */
+  spa: boolean;
+  /** Whether the site has its own 404.html. */
+  notFound: boolean;
 }
 
 /** Any other web server, such as a Node.js or Go app, run on Lambda by bridge.ts. */
@@ -227,9 +240,11 @@ export function loadBuild(folder: string): Build {
   // Builds saved before other kinds of app existed have no kind.
   const saved = { kind: "nextjs", ...JSON.parse(readFileSync(join(folder, "build.json"), "utf8")) } as
     | Omit<NextBuild, "folder">
-    | Omit<ServerBuild, "folder">;
+    | Omit<ServerBuild, "folder">
+    | Omit<StaticBuild, "folder">;
   const code = (c: Code) => ({ ...c, zip: join(folder, c.zip) });
   if (saved.kind === "server") return { ...saved, folder, server: code(saved.server) };
+  if (saved.kind === "static") return { ...saved, folder, files: join(folder, saved.files) };
   return {
     ...saved,
     folder,

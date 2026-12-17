@@ -59,6 +59,25 @@ function runBuildCommand(dir: string, command: string, env: Record<string, strin
   }
 }
 
+/** Runs the build command from dply.json, or else the package's build script if it has one. */
+export function runAppBuild(dir: string, command: string | undefined, env: Record<string, string>, log: (line: string) => void) {
+  const production = { ...env, NODE_ENV: "production" };
+  if (command) return runBuildCommand(dir, command, production, log);
+  const packagePath = join(dir, "package.json");
+  if (!existsSync(packagePath) || !(JSON.parse(readFileSync(packagePath, "utf8")) as PackageJson).scripts?.build) return;
+  const { tool } = findInstaller(dir, "/");
+  const result = spawnSync(tool, ["run", "build"], {
+    cwd: dir,
+    env: { ...withoutCredentials(process.env), ...production },
+    encoding: "utf8",
+    maxBuffer: 64 << 20,
+  });
+  log(`${result.stdout ?? ""}${result.stderr ?? ""}`);
+  if (result.status !== 0) {
+    throw new UserError("The build failed.", "Read the build output above, fix the error and try again.");
+  }
+}
+
 export async function buildNode(
   dir: string,
   env: Record<string, string>,
@@ -68,21 +87,7 @@ export async function buildNode(
   const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as PackageJson;
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
 
-  if (config.build) {
-    runBuildCommand(dir, config.build, { ...env, NODE_ENV: "production" }, log);
-  } else if (pkg.scripts?.build) {
-    const { tool } = findInstaller(dir, "/");
-    const result = spawnSync(tool, ["run", "build"], {
-      cwd: dir,
-      env: { ...withoutCredentials(process.env), ...env, NODE_ENV: "production" },
-      encoding: "utf8",
-      maxBuffer: 64 << 20,
-    });
-    log(`${result.stdout ?? ""}${result.stderr ?? ""}`);
-    if (result.status !== 0) {
-      throw new UserError("The build failed.", "Read the build output above, fix the error and try again.");
-    }
-  }
+  runAppBuild(dir, config.build, env, log);
 
   const exists = (file: string) => existsSync(join(dir, file));
   if (config.start) {
