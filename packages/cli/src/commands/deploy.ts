@@ -18,6 +18,7 @@ import { buildFor } from "../build-server.js";
 import { kindOf, PRODUCTION, type Scope } from "../scope.js";
 import type { Live } from "./releases.js";
 import { describeEstimate } from "../estimate.js";
+import { describeCrons } from "../cron.js";
 import { DEFAULT_MEMORY } from "../config.js";
 
 export interface Target {
@@ -68,6 +69,8 @@ export async function deploy({ app, scope, account, region, yes }: Target, planO
   } else {
     log.warn("AWS's prices couldn't be loaded, so there is no cost estimate this time.");
   }
+  const jobs = describeCrons(build.crons);
+  if (jobs) log.info(jobs);
   if (planOnly) return outro("Nothing was changed.");
   if (!yes && !(await approve(`Deploy to AWS account ${account}?`))) return outro("Nothing was changed.");
 

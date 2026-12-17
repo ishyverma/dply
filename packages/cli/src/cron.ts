@@ -30,3 +30,13 @@ export function awsCron(schedule: string): string {
   if (weekday !== "?") day = "?";
   return `cron(${minute} ${hour} ${day} ${month} ${weekday} *)`;
 }
+
+/** Lists the jobs for the plan, such as "GET /api/cleanup  0 3 * * *  (UTC)". */
+export function describeCrons(crons: { path: string; schedule: string; timezone?: string }[] = []): string | undefined {
+  if (crons.length === 0) return undefined;
+  const width = Math.max(...crons.map((cron) => cron.path.length));
+  return [
+    "Scheduled jobs",
+    ...crons.map((cron) => `  GET ${cron.path.padEnd(width)}  ${cron.schedule}  (${cron.timezone ?? "UTC"})`),
+  ].join("\n");
+}

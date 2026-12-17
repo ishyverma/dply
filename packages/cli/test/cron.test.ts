@@ -24,3 +24,11 @@ test("explains schedules AWS can't run", () => {
   expect(() => awsCron("0 3 * * */2")).toThrow("steps");
   expect(() => awsCron("0 3 * * $")).toThrow("characters");
 });
+
+test("lists the jobs for the plan", async () => {
+  const { describeCrons } = await import("../src/cron.js");
+  expect(describeCrons([])).toBeUndefined();
+  expect(describeCrons([{ path: "/api/cleanup", schedule: "0 3 * * *" }, { path: "/api/x", schedule: "@weekly", timezone: "Asia/Kolkata" }])).toBe(
+    "Scheduled jobs\n  GET /api/cleanup  0 3 * * *  (UTC)\n  GET /api/x        @weekly  (Asia/Kolkata)",
+  );
+});
