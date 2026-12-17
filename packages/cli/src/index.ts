@@ -9,6 +9,7 @@ import { doctor } from "./commands/doctor.js";
 import { domain } from "./commands/domain.js";
 import { env } from "./commands/env.js";
 import { github } from "./commands/github.js";
+import { init } from "./commands/init.js";
 import { logs } from "./commands/logs.js";
 import { releases } from "./commands/releases.js";
 import { rollback } from "./commands/rollback.js";
@@ -22,6 +23,7 @@ Usage: dply <command> [options]
        dply deploy <GitHub link>   Deploy straight from a GitHub repository
 
 Commands
+  init       Write a dply.json with this app's settings, to change them
   plan       Show what would change. Creates nothing in AWS:
                plan [GitHub link]
   deploy     Build and deploy, after you approve the plan:
@@ -80,7 +82,7 @@ async function main() {
   });
   const [command, ...rest] = positionals;
   if (values.help || !command) return console.log(HELP);
-  if (!["plan", "deploy", "destroy", "doctor", "env", "logs", "releases", "rollback", "domain", "github"].includes(command)) {
+  if (!["init", "plan", "deploy", "destroy", "doctor", "env", "logs", "releases", "rollback", "domain", "github"].includes(command)) {
     throw new UserError(`Unknown command "${command}".`, "Run `dply --help` to see the commands.");
   }
   const building = ["plan", "deploy"].includes(command);
@@ -93,7 +95,6 @@ async function main() {
     throw new UserError("This command needs your approval.", "Run it in a terminal, or pass --yes.");
   }
 
-  const region = values.region ?? process.env.AWS_REGION ?? "us-east-1";
   if (building && rest[0] !== undefined) {
     const repo = parseRepo(rest[0]);
     intro(`From GitHub: ${repo.owner}/${repo.name}`);
@@ -105,6 +106,11 @@ async function main() {
     allowUntested: values["allow-untested"],
     building,
   });
+  if (command === "init") {
+    intro(app.name);
+    return init(app);
+  }
+  const region = values.region ?? app.config.region ?? process.env.AWS_REGION ?? "us-east-1";
   if (values.pr !== undefined && !["plan", "deploy", "destroy", "logs"].includes(command)) {
     throw new UserError(`\`dply ${command}\` doesn't work on one preview.`, command === "env" ? "Use --preview. All previews share variables." : "Leave out --pr.");
   }

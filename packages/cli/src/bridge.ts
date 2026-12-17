@@ -8,6 +8,8 @@ export interface Start {
   command: string[];
   /** A compiled program that needs copying somewhere it can be run, since the code folder is read-only. */
   executable?: boolean;
+  /** Set when the app can't read PORT and listens on a fixed port. */
+  port?: number;
 }
 
 /**
@@ -33,7 +35,7 @@ const expected = digest(secret);
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const start = JSON.parse(readFileSync(here + "${START_FILE}", "utf8"));
-const port = Number(process.env.PORT || 8080);
+const port = start.port ?? Number(process.env.PORT || 8080);
 let [program, ...args] = start.command;
 if (program === "node") program = process.execPath;
 if (start.executable) {

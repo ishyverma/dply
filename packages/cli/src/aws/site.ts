@@ -5,7 +5,7 @@ import * as pulumi from "@pulumi/pulumi";
 import * as random from "@pulumi/random";
 import mime from "mime";
 import type { Build, NextBuild, Origin, ServerBuild } from "../build.js";
-import { SERVER_GB } from "../estimate.js";
+import { DEFAULT_MEMORY, DEFAULT_TIMEOUT } from "../config.js";
 import { resourcePrefix, type Scope } from "../scope.js";
 import type { Domains } from "./domains.js";
 import { envPath } from "./env.js";
@@ -128,8 +128,8 @@ export function server(scope: Scope, region: string, build: NextBuild, env: stri
   const originSecret = new random.RandomPassword("origin-secret", { length: 48, special: false });
 
   const app = lambda("server", build.server, {
-    memory: SERVER_GB * 1024,
-    timeout: 30,
+    memory: build.memory ?? DEFAULT_MEMORY,
+    timeout: build.timeout ?? DEFAULT_TIMEOUT,
     env: {
       CACHE_BUCKET_NAME: bucket.bucket,
       CACHE_BUCKET_KEY_PREFIX: "_cache",
@@ -328,7 +328,8 @@ function cdn(scope: Scope, build: NextBuild, backend: ReturnType<typeof server>,
     httpsPort: 443,
     originProtocolPolicy: "https-only",
     originSslProtocols: ["TLSv1.2"],
-    originReadTimeout: 30,
+    // CloudFront waits as long as the server may take.
+    originReadTimeout: build.timeout ?? DEFAULT_TIMEOUT,
   };
 
   const distribution = new aws.cloudfront.Distribution(
@@ -443,8 +444,8 @@ export function service(scope: Scope, region: string, build: ServerBuild, env: s
   const account = aws.getCallerIdentityOutput().accountId;
   const originSecret = new random.RandomPassword("origin-secret", { length: 48, special: false });
   const app = lambda("server", build.server, {
-    memory: SERVER_GB * 1024,
-    timeout: 30,
+    memory: build.memory ?? DEFAULT_MEMORY,
+    timeout: build.timeout ?? DEFAULT_TIMEOUT,
     env: {
       PORT: "8080",
       NODE_ENV: "production",
@@ -494,7 +495,7 @@ export function service(scope: Scope, region: string, build: ServerBuild, env: s
           httpsPort: 443,
           originProtocolPolicy: "https-only",
           originSslProtocols: ["TLSv1.2"],
-          originReadTimeout: 30,
+          originReadTimeout: build.timeout ?? DEFAULT_TIMEOUT,
         },
         customHeaders: [{ name: "x-dply-origin", value: originSecret.result }],
       },

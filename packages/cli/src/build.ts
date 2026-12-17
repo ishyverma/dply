@@ -30,7 +30,15 @@ export interface Code {
 
 export type Build = NextBuild | ServerBuild;
 
-export interface NextBuild {
+/** Saved with each build, so a rollback also returns to that release's settings. */
+export interface Settings {
+  /** The server's memory in MB. */
+  memory?: number;
+  /** Seconds a request may take. */
+  timeout?: number;
+}
+
+export interface NextBuild extends Settings {
   kind: "nextjs";
   id: string;
   /** The folder that holds every file below. */
@@ -44,7 +52,7 @@ export interface NextBuild {
 }
 
 /** Any other web server, such as a Node.js or Go app, run on Lambda by bridge.ts. */
-export interface ServerBuild {
+export interface ServerBuild extends Settings {
   kind: "server";
   language: "node" | "go";
   id: string;

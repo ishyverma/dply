@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
+import { readConfig, type Config } from "./config.js";
 import { UserError } from "./errors.js";
 
 /** Next.js minor versions we have built and checked with the pinned OpenNext. */
@@ -13,6 +14,8 @@ export interface App {
   name: string;
   /** Unknown when only the name was given, to manage an app without its code. */
   kind?: Kind;
+  /** Settings from dply.json. */
+  config: Config;
 }
 
 interface PackageJson {
@@ -64,10 +67,11 @@ export function isTestedNext(version: string): boolean {
 export function loadApp(input: { dir: string; name?: string; allowUntested?: boolean; building: boolean }): App {
   const dir = resolve(input.dir);
   const packagePath = join(dir, "package.json");
-  const kind = detectKind(dir);
+  const config = readConfig(dir);
+  const kind = config.type ?? detectKind(dir);
   if (!kind) {
     // Managing a deployed app, such as one deployed from a GitHub link, needs only its name.
-    if (input.name !== undefined && !input.building) return { dir, name: toAppName(input.name) };
+    if (input.name !== undefined && !input.building) return { dir, name: toAppName(input.name), config };
     throw new UserError(
       `No package.json or go.mod in ${dir}.`,
       "Run this inside a Next.js, Node.js or Go project, or pass its folder with --dir.",
@@ -75,8 +79,10 @@ export function loadApp(input: { dir: string; name?: string; allowUntested?: boo
   }
 
   const defaultName =
-    kind === "go" ? goModuleName(readFileSync(join(dir, "go.mod"), "utf8")) : readJson(packagePath).name;
-  const app: App = { dir, kind, name: toAppName(input.name ?? defaultName ?? "") };
+    kind === "go"
+      ? existsSync(join(dir, "go.mod")) ? goModuleName(readFileSync(join(dir, "go.mod"), "utf8")) : undefined
+      : existsSync(packagePath) ? readJson(packagePath).name : undefined;
+  const app: App = { dir, kind, config, name: toAppName(input.name ?? config.name ?? defaultName ?? "") };
   // Other commands work before the dependencies are installed, and other kinds have no version list.
   if (!input.building || kind !== "nextjs") return app;
 

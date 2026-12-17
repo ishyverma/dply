@@ -18,6 +18,7 @@ import { buildFor } from "../build-server.js";
 import { kindOf, PRODUCTION, type Scope } from "../scope.js";
 import type { Live } from "./releases.js";
 import { describeEstimate } from "../estimate.js";
+import { DEFAULT_MEMORY } from "../config.js";
 
 export interface Target {
   app: App;
@@ -62,7 +63,8 @@ export async function deploy({ app, scope, account, region, yes }: Target, planO
   );
   if (found) {
     // The live copy plus every release kept for rollback.
-    log.info(describeEstimate(found, sizeOf(build.folder) * (scope.stage === PRODUCTION ? KEEP + 1 : 1), region));
+    const stored = sizeOf(build.folder) * (scope.stage === PRODUCTION ? KEEP + 1 : 1);
+    log.info(describeEstimate(found, stored, region, { memoryMb: build.memory ?? DEFAULT_MEMORY, nextjs: build.kind === "nextjs" }));
   } else {
     log.warn("AWS's prices couldn't be loaded, so there is no cost estimate this time.");
   }

@@ -3,8 +3,12 @@ import type { Prices } from "./aws/prices.js";
 /** What one page view is assumed to use. Shown to the user with the estimate. */
 export const PER_VIEW = { serverSeconds: 0.2, kilobytes: 100, files: 5, logKilobytes: 1 };
 
-/** Memory of the server function, in GB. */
-export const SERVER_GB = 1;
+/** What is deployed: Next.js uses a refresh queue, a cache table and stored files; other servers don't. */
+export interface Shape {
+  memoryMb: number;
+  nextjs: boolean;
+}
+const NEXTJS: Shape = { memoryMb: 1024, nextjs: true };
 
 /** AWS's monthly allowances that don't expire. Every app in the account shares them. */
 const FREE: Partial<Usage> = {
@@ -25,18 +29,18 @@ const QUEUE_CHECKS = (5 * 730 * 3600) / 20;
 
 type Usage = Record<keyof Prices, number>;
 
-export function usage(views: number, storedBytes: number): Usage {
+export function usage(views: number, storedBytes: number, shape: Shape = NEXTJS): Usage {
   const gigabytes = (kilobytes: number) => (views * kilobytes) / 1024 ** 2;
   return {
     serverRequest: views,
-    serverGbSecond: views * PER_VIEW.serverSeconds * SERVER_GB,
+    serverGbSecond: views * PER_VIEW.serverSeconds * (shape.memoryMb / 1024),
     storageGbMonth: storedBytes / 1024 ** 3,
-    storageRead: views,
-    tableRead: views,
-    queueRequest: QUEUE_CHECKS,
+    storageRead: shape.nextjs ? views : 0,
+    tableRead: shape.nextjs ? views : 0,
+    queueRequest: shape.nextjs ? QUEUE_CHECKS : 0,
     logGb: gigabytes(PER_VIEW.logKilobytes),
     trafficGb: gigabytes(PER_VIEW.kilobytes),
-    cdnRequest: views * (1 + PER_VIEW.files),
+    cdnRequest: views * (shape.nextjs ? 1 + PER_VIEW.files : 1),
     cdnFunction: views,
   };
 }
@@ -53,14 +57,15 @@ export function dollars(amount: number): string {
   return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function describeEstimate(prices: Prices, storedBytes: number, region: string): string {
+export function describeEstimate(prices: Prices, storedBytes: number, region: string, shape: Shape = NEXTJS): string {
+  const unit = shape.nextjs ? "page views" : "requests";
   const rows = [
     ["No visitors", 0],
-    ["100,000 page views", 100_000],
-    ["1 million page views", 1_000_000],
-    ["10 million page views", 10_000_000],
+    [`100,000 ${unit}`, 100_000],
+    [`1 million ${unit}`, 1_000_000],
+    [`10 million ${unit}`, 10_000_000],
   ] as const;
-  const cell = (views: number, free: boolean) => dollars(monthlyCost(prices, usage(views, storedBytes), free));
+  const cell = (views: number, free: boolean) => dollars(monthlyCost(prices, usage(views, storedBytes, shape), free));
   return [
     `Estimated AWS cost per month in ${region}`,
     "",
@@ -68,7 +73,9 @@ export function describeEstimate(prices: Prices, storedBytes: number, region: st
     ...rows.map(([label, views]) => `${label.padEnd(24)}${cell(views, true).padEnd(16)}${cell(views, false)}`),
     "",
     "Free use is AWS's monthly allowance, shared by everything in your account.",
-    `Assumes each view runs the server for ${PER_VIEW.serverSeconds} seconds and sends ${PER_VIEW.kilobytes} KB in ${PER_VIEW.files + 1} requests.`,
+    shape.nextjs
+      ? `Assumes each view runs the server for ${PER_VIEW.serverSeconds} seconds and sends ${PER_VIEW.kilobytes} KB in ${PER_VIEW.files + 1} requests.`
+      : `Assumes each request runs the server for ${PER_VIEW.serverSeconds} seconds with ${shape.memoryMb} MB, and sends ${PER_VIEW.kilobytes} KB.`,
     "Not included: your database, other services, image resizing and tax.",
     "This is an estimate. Set an AWS budget alert to catch surprises.",
   ].join("\n");

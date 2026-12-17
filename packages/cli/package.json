@@ -15,7 +15,8 @@
     "check": "tsc --noEmit",
     "dev": "tsx src/index.ts",
     "test": "vitest run",
-    "prove": "pnpm build && tsx scripts/prove.ts"
+    "prove": "pnpm build && tsx scripts/prove.ts",
+    "schema": "tsx scripts/schema.ts"
   },
   "dependencies": {
     "@aws-sdk/client-acm": "^3.1189.0",

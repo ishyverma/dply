@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ishyverma/dply/main/dply.schema.json",
+  "name": "go-api",
+  "type": "go",
+  "memory": 256,
+  "timeout": 30
+}

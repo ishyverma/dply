@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "description": "The app's name in AWS. Default: the name in package.json or go.mod.",
+      "type": "string"
+    },
+    "region": {
+      "description": "The AWS region to deploy to. Default: AWS_REGION, or us-east-1.",
+      "type": "string",
+      "pattern": "^[a-z]{2}(-[a-z]+)+-\\d{1,2}$"
+    },
+    "type": {
+      "description": "What kind of app this is. Default: worked out from package.json and go.mod.",
+      "type": "string",
+      "enum": [
+        "nextjs",
+        "node",
+        "go"
+      ]
+    },
+    "build": {
+      "description": "Command that builds the app, run in its folder. Node.js: replaces the build script. Go: runs before go build.",
+      "type": "string",
+      "minLength": 1
+    },
+    "start": {
+      "description": "Node.js: the command that starts the server, such as \"node dist/server.js\". Go: the package to deploy, such as \"./cmd/api\".",
+      "type": "string",
+      "minLength": 1
+    },
+    "port": {
+      "description": "The port the server listens on, if it can't read the PORT variable. Default: 8080.",
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 65535
+    },
+    "memory": {
+      "description": "The server's memory in MB. More memory also gives it more CPU, and costs more per second. Default: 1024.",
+      "type": "integer",
+      "minimum": 128,
+      "maximum": 10240
+    },
+    "timeout": {
+      "description": "Seconds a request may take before it is stopped. Default: 30.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60
+    },
+    "include": {
+      "description": "Files or folders the server reads while running, copied next to it. public, static, views, templates and assets are always copied.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "additionalProperties": false,
+  "description": "Settings for deploying this app with dply."
+}

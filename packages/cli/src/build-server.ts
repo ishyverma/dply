@@ -6,7 +6,8 @@ import { basename, dirname, extname, join, relative, sep } from "node:path";
 import { build as esbuild } from "esbuild";
 import { BRIDGE, START_FILE, type Start } from "./bridge.js";
 import type { App } from "./app.js";
-import { buildApp, loadBuild, withoutCredentials, type Build, type ServerBuild } from "./build.js";
+import { buildApp, loadBuild, withoutCredentials, type Build, type ServerBuild, type Settings } from "./build.js";
+import type { Config } from "./config.js";
 import { UserError } from "./errors.js";
 import { findInstaller } from "./source.js";
 
@@ -44,11 +45,32 @@ export function findEntry(pkg: PackageJson, exists: (file: string) => boolean): 
 
 const STATIC_TOOLS = ["vite", "astro", "@angular/core", "parcel", "gatsby", "@sveltejs/kit", "nuxt", "react-scripts"];
 
-export async function buildNode(dir: string, env: Record<string, string>, log: (line: string) => void): Promise<ServerBuild> {
+/** Runs the build command from dply.json in the app's folder. */
+function runBuildCommand(dir: string, command: string, env: Record<string, string>, log: (line: string) => void) {
+  const result = spawnSync("sh", ["-c", command], {
+    cwd: dir,
+    env: { ...withoutCredentials(process.env), ...env },
+    encoding: "utf8",
+    maxBuffer: 64 << 20,
+  });
+  log(`${result.stdout ?? ""}${result.stderr ?? ""}`);
+  if (result.status !== 0) {
+    throw new UserError(`The build command \`${command}\` failed.`, "Read the build output above, fix the error and try again.");
+  }
+}
+
+export async function buildNode(
+  dir: string,
+  env: Record<string, string>,
+  log: (line: string) => void,
+  config: Config = {},
+): Promise<ServerBuild> {
   const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as PackageJson;
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
 
-  if (pkg.scripts?.build) {
+  if (config.build) {
+    runBuildCommand(dir, config.build, { ...env, NODE_ENV: "production" }, log);
+  } else if (pkg.scripts?.build) {
     const { tool } = findInstaller(dir, "/");
     const result = spawnSync(tool, ["run", "build"], {
       cwd: dir,
@@ -62,7 +84,20 @@ export async function buildNode(dir: string, env: Record<string, string>, log: (
     }
   }
 
-  const entry = findEntry(pkg, (file) => existsSync(join(dir, file)));
+  const exists = (file: string) => existsSync(join(dir, file));
+  if (config.start) {
+    const file = findEntry({ scripts: { start: config.start } }, () => false);
+    if (!file) {
+      throw new UserError(
+        `dply couldn't find a file in start: "${config.start}".`,
+        'Use a command that runs one file, such as "node dist/server.js".',
+      );
+    }
+    if (!exists(file)) {
+      throw new UserError(`${file}, from start in dply.json, doesn't exist after the build.`, "Check the path, or the build command that makes it.");
+    }
+  }
+  const entry = config.start ? findEntry({ scripts: { start: config.start } }, () => false) : findEntry(pkg, exists);
   if (!entry) {
     const tool = STATIC_TOOLS.find((name) => deps[name]);
     throw new UserError(
@@ -103,11 +138,17 @@ export async function buildNode(dir: string, env: Record<string, string>, log: (
       native ? "Use a JavaScript version of the package if there is one, for example bcryptjs instead of bcrypt." : "Check that the app runs with `node` after its build, then try again.",
     );
   }
-  copyAssets(dir, app);
-  return finish(folder, "node", { command: ["node", output.split(sep).join("/")] });
+  copyAssets(dir, app, config.include);
+  return finish(folder, "node", { command: ["node", output.split(sep).join("/")], port: config.port });
 }
 
-export function buildGo(dir: string, appName: string, env: Record<string, string>, log: (line: string) => void): ServerBuild {
+export function buildGo(
+  dir: string,
+  appName: string,
+  env: Record<string, string>,
+  log: (line: string) => void,
+  config: Config = {},
+): ServerBuild {
   const go = (args: string[], extra: Record<string, string> = {}) =>
     spawnSync("go", args, {
       cwd: dir,
@@ -130,7 +171,14 @@ export function buildGo(dir: string, appName: string, env: Record<string, string
     .filter(([name]) => name === "main")
     // Go reports real paths, and on macOS the temporary folder is a link to another one.
     .map(([, , path]) => `./${relative(realpathSync(dir), path!).split(sep).join("/")}`.replace(/^\.\/$/, "."));
-  const target = choosePackage(programs, appName);
+  if (config.start && !programs.includes(config.start)) {
+    throw new UserError(
+      `start in dply.json is "${config.start}", which isn't a Go program in this module.`,
+      `Use one of: ${programs.join(", ") || "none found"}.`,
+    );
+  }
+  const target = config.start ?? choosePackage(programs, appName);
+  if (config.build) runBuildCommand(dir, config.build, env, log);
 
   const { folder, app } = newBuildFolder();
   const built = go(
@@ -141,8 +189,8 @@ export function buildGo(dir: string, appName: string, env: Record<string, string
   if (built.status !== 0) {
     throw new UserError("The Go build failed.", "Read the build output above, fix the error and try again.");
   }
-  copyAssets(dir, app);
-  return finish(folder, "go", { command: ["server"], executable: true });
+  copyAssets(dir, app, config.include);
+  return finish(folder, "go", { command: ["server"], executable: true, port: config.port });
 }
 
 /** The program to deploy: the only one, the one at the top, or the one named like the app. */
@@ -167,9 +215,15 @@ function newBuildFolder() {
   return { folder, app };
 }
 
-function copyAssets(dir: string, app: string) {
+function copyAssets(dir: string, app: string, include: string[] = []) {
   for (const name of ASSET_FOLDERS) {
     if (existsSync(join(dir, name))) cpSync(join(dir, name), join(app, name), { recursive: true });
+  }
+  for (const item of include) {
+    if (!existsSync(join(dir, item))) {
+      throw new UserError(`"${item}", from include in dply.json, doesn't exist.`, "Check the path. It is relative to the app's folder.");
+    }
+    cpSync(join(dir, item), join(app, item), { recursive: true });
   }
 }
 
@@ -190,9 +244,21 @@ function finish(folder: string, language: ServerBuild["language"], start: Start)
   return loadBuild(folder) as ServerBuild;
 }
 
-/** Builds any kind of app dply deploys. */
+/** Builds any kind of app dply deploys, with the settings from dply.json. */
 export async function buildFor(app: App, env: Record<string, string>, log: (line: string) => void): Promise<Build> {
-  if (app.kind === "go") return buildGo(app.dir, app.name, env, log);
-  if (app.kind === "node") return buildNode(app.dir, env, log);
-  return buildApp(app.dir, env, log);
+  const build =
+    app.kind === "go"
+      ? buildGo(app.dir, app.name, env, log, app.config)
+      : app.kind === "node"
+        ? await buildNode(app.dir, env, log, app.config)
+        : buildApp(app.dir, env, log);
+  return saveSettings(build, { memory: app.config.memory, timeout: app.config.timeout });
+}
+
+/** Records the settings in build.json, which every saved release keeps. */
+export function saveSettings<T extends Build>(build: T, settings: Settings): T {
+  const file = join(build.folder, "build.json");
+  const saved = { ...JSON.parse(readFileSync(file, "utf8")), ...settings };
+  writeFileSync(file, JSON.stringify(saved));
+  return { ...build, ...settings };
 }

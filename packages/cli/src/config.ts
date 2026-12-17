@@ -1,0 +1,106 @@
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join, normalize, sep } from "node:path";
+import { z } from "zod";
+import { UserError } from "./errors.js";
+
+export const CONFIG_FILE = "dply.json";
+/** Lets editors suggest and check every setting. */
+export const SCHEMA_URL = "https://raw.githubusercontent.com/ishyverma/dply/main/dply.schema.json";
+
+export const DEFAULT_MEMORY = 1024;
+export const DEFAULT_TIMEOUT = 30;
+
+export const configSchema = z
+  .strictObject({
+    $schema: z.string().optional(),
+    name: z.string().optional().describe("The app's name in AWS. Default: the name in package.json or go.mod."),
+    region: z
+      .string()
+      .regex(/^[a-z]{2}(-[a-z]+)+-\d{1,2}$/, "Use an AWS region, such as us-east-1 or ap-southeast-2.")
+      .optional()
+      .describe("The AWS region to deploy to. Default: AWS_REGION, or us-east-1."),
+    type: z
+      .enum(["nextjs", "node", "go"])
+      .optional()
+      .describe("What kind of app this is. Default: worked out from package.json and go.mod."),
+    build: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Command that builds the app, run in its folder. Node.js: replaces the build script. Go: runs before go build."),
+    start: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Node.js: the command that starts the server, such as \"node dist/server.js\". Go: the package to deploy, such as \"./cmd/api\"."),
+    port: z
+      .number()
+      .int()
+      .min(1024)
+      .max(65535)
+      .optional()
+      .describe("The port the server listens on, if it can't read the PORT variable. Default: 8080."),
+    memory: z
+      .number()
+      .int()
+      .min(128)
+      .max(10240)
+      .optional()
+      .describe(`The server's memory in MB. More memory also gives it more CPU, and costs more per second. Default: ${DEFAULT_MEMORY}.`),
+    timeout: z
+      .number()
+      .int()
+      .min(1)
+      .max(60)
+      .optional()
+      .describe(`Seconds a request may take before it is stopped. Default: ${DEFAULT_TIMEOUT}.`),
+    include: z
+      .array(z.string().min(1))
+      .optional()
+      .describe("Files or folders the server reads while running, copied next to it. public, static, views, templates and assets are always copied."),
+  })
+  .describe("Settings for deploying this app with dply.");
+
+export type Config = z.infer<typeof configSchema>;
+
+/** Reads dply.json, or returns no settings when there is none. */
+export function readConfig(dir: string): Config {
+  const path = join(dir, CONFIG_FILE);
+  if (!existsSync(path)) return {};
+  let json: unknown;
+  try {
+    json = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new UserError(`${CONFIG_FILE} isn't valid JSON: ${error instanceof Error ? error.message : error}`, "Fix the file, then try again.");
+  }
+  return parseConfig(json);
+}
+
+export function parseConfig(json: unknown): Config {
+  const parsed = configSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new UserError(`${CONFIG_FILE} has a mistake:\n${z.prettifyError(parsed.error)}`, "Fix it, then try again. `dply init` shows a working example.");
+  }
+  const config = parsed.data;
+  if (config.type === "nextjs") {
+    const unused = (["build", "start", "port", "include"] as const).filter((key) => config[key] !== undefined);
+    if (unused.length > 0) {
+      throw new UserError(
+        `${unused.join(", ")} ${unused.length === 1 ? "doesn't" : "don't"} apply to a Next.js app.`,
+        `Remove ${unused.length === 1 ? "it" : "them"} from ${CONFIG_FILE}. Next.js apps build with their build script and start on their own.`,
+      );
+    }
+  }
+  for (const item of config.include ?? []) {
+    const clean = normalize(item);
+    if (isAbsolute(item) || clean === ".." || clean.startsWith(`..${sep}`)) {
+      throw new UserError(`"${item}" in include is outside the app's folder.`, "List files and folders inside it, such as \"data/prices.json\".");
+    }
+  }
+  return config;
+}
+
+/** The JSON Schema editors use, from the same rules dply checks. */
+export function jsonSchema(): object {
+  return z.toJSONSchema(configSchema);
+}

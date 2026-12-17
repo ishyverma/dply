@@ -17,7 +17,7 @@ test("only tested Next.js versions pass", () => {
 test("an app can be named without its code, except to build it", async () => {
   const { loadApp } = await import("../src/app.js");
   const empty = (await import("node:os")).tmpdir();
-  expect(loadApp({ dir: empty, name: "Shop", building: false })).toEqual({ dir: empty, name: "shop" });
+  expect(loadApp({ dir: empty, name: "Shop", building: false })).toEqual({ dir: empty, name: "shop", config: {} });
   expect(() => loadApp({ dir: empty, name: "shop", building: true })).toThrow("No package.json");
   expect(() => loadApp({ dir: empty, building: false })).toThrow("No package.json");
 });

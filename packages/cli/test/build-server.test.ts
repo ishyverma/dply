@@ -204,3 +204,52 @@ test("starts a compiled program even when its app folder is missing", async () =
   expect(run.stderr).toBe("");
   expect(Buffer.from(run.results[0].body, "base64").toString()).toBe("compiled");
 }, 60_000);
+
+test("follows dply.json: build command, start, a fixed port and extra files", async () => {
+  const dir = folder("dply-configured-");
+  write(dir, "package.json", JSON.stringify({ name: "configured" }));
+  write(dir, "data/prices.json", '{"tea":3}');
+  // Made by the build command, and listens on a port of its own instead of PORT.
+  write(
+    dir,
+    "make.sh",
+    `mkdir -p out && cat > out/app.js <<'JS'
+const { readFileSync } = require("node:fs");
+require("node:http").createServer((q, s) => s.end(readFileSync("data/prices.json"))).listen(18555);
+JS`,
+  );
+  const config = { build: "sh make.sh", start: "node out/app.js", port: 18555, include: ["data"] };
+  const build = await buildNode(dir, {}, () => {}, config);
+  const code = join(build.folder, "unzipped");
+  execFileSync("unzip", ["-q", build.server.zip, "-d", code]);
+  expect(JSON.parse(readFileSync(join(code, "dply-start.json"), "utf8"))).toEqual({ command: ["node", "out/app.cjs"], port: 18555 });
+  const run = runBridge(code, [event()]);
+  expect(run.stderr).toBe("");
+  expect(Buffer.from(run.results[0].body, "base64").toString()).toBe('{"tea":3}');
+
+  await expect(buildNode(dir, {}, () => {}, { ...config, start: "node missing.js" })).rejects.toThrow("doesn't exist after the build");
+  await expect(buildNode(dir, {}, () => {}, { ...config, include: ["nope"] })).rejects.toThrow('"nope", from include');
+  await expect(buildNode(dir, {}, () => {}, { ...config, build: "exit 4" })).rejects.toThrow("The build command `exit 4` failed");
+}, 60_000);
+
+test.skipIf(!hasGo)("deploys the Go program named in start", () => {
+  const dir = folder("dply-go-start-");
+  write(dir, "go.mod", "module example.com/multi\n\ngo 1.22\n");
+  for (const name of ["api", "worker"]) write(dir, `cmd/${name}/main.go`, "package main\n\nfunc main() {}\n");
+  expect(() => buildGo(dir, "multi", {}, () => {})).toThrow("several programs");
+  expect(buildGo(dir, "multi", {}, () => {}, { start: "./cmd/worker" })).toMatchObject({ language: "go" });
+  expect(() => buildGo(dir, "multi", {}, () => {}, { start: "./cmd/web" })).toThrow("isn't a Go program in this module");
+}, 120_000);
+
+test("memory and timeout are saved with the build, so a rollback brings them back", async () => {
+  const { saveSettings } = await import("../src/build-server.js");
+  const { loadBuild } = await import("../src/build.js");
+  const dir = folder("dply-settings-");
+  write(dir, "package.json", JSON.stringify({ name: "s", main: "index.js" }));
+  write(dir, "index.js", "");
+  const build = saveSettings(await buildNode(dir, {}, () => {}), { memory: 2048, timeout: 45 });
+  expect(build).toMatchObject({ memory: 2048, timeout: 45 });
+  expect(loadBuild(build.folder)).toMatchObject({ kind: "server", memory: 2048, timeout: 45 });
+  // Unset settings stay out, so the defaults apply.
+  expect(loadBuild(saveSettings(await buildNode(dir, {}, () => {}), {}).folder)).not.toHaveProperty("memory");
+}, 60_000);
