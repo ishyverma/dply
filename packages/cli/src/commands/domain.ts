@@ -129,7 +129,7 @@ function rootOf(record: string): string {
   return parseDomain(record.replace(/^_[^.]+\./, "")).root;
 }
 
-async function describeSiteRecord({ name, root }: Domain, cdnDomain: string): Promise<string> {
+export async function describeSiteRecord({ name, root }: Domain, cdnDomain: string): Promise<string> {
   const existing = await currentRecords(name).catch(() => []);
   const record = formatRecord({ type: "CNAME", name, value: cdnDomain }, root);
   return [

@@ -5,6 +5,7 @@ import { loadApp } from "./app.js";
 import { getAccount } from "./aws/state.js";
 import { deploy } from "./commands/deploy.js";
 import { destroy } from "./commands/destroy.js";
+import { doctor } from "./commands/doctor.js";
 import { domain } from "./commands/domain.js";
 import { env } from "./commands/env.js";
 import { github } from "./commands/github.js";
@@ -22,6 +23,8 @@ Commands
   plan       Show what would change. Creates nothing in AWS.
   deploy     Build and deploy, after you approve the plan
   destroy    Remove the app, its data and its variables
+  doctor     Check this computer, the project, the AWS account and the
+             live site, and explain how to fix each problem
   env        Manage environment variables:
                env set NAME, env list, env remove NAME
   rollback   Return to the previous release, or to one you name:
@@ -45,6 +48,7 @@ Options
   --since <time>      Logs from the last 30m, 2h or 1d (default: 1h)
   --search <text>     Only logs containing this text
   --follow            Keep showing new logs. Press Ctrl+C to stop
+  --json              With doctor: print the results as JSON
   --help              Show this help`;
 
 async function main() {
@@ -62,12 +66,13 @@ async function main() {
       since: { type: "string", default: "1h" },
       search: { type: "string" },
       follow: { type: "boolean", default: false },
+      json: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
   });
   const [command, ...rest] = positionals;
   if (values.help || !command) return console.log(HELP);
-  if (!["plan", "deploy", "destroy", "env", "logs", "releases", "rollback", "domain", "github"].includes(command)) {
+  if (!["plan", "deploy", "destroy", "doctor", "env", "logs", "releases", "rollback", "domain", "github"].includes(command)) {
     throw new UserError(`Unknown command "${command}".`, "Run `dply --help` to see the commands.");
   }
   const extra = ["env", "domain", "github"].includes(command) ? undefined : rest[command === "rollback" ? 1 : 0];
@@ -92,8 +97,17 @@ async function main() {
   if (values.preview && command !== "env") {
     throw new UserError("--preview only works with `dply env`.", "For one pull request's preview, use --pr and its number.");
   }
+  if (values.json && command !== "doctor") {
+    throw new UserError("--json only works with `dply doctor` so far.", "Leave out --json.");
+  }
   const stage = values.pr !== undefined ? previewStage(values.pr) : values.preview ? "preview" : PRODUCTION;
   const scope: Scope = { name: app.name, stage };
+  if (command === "doctor") {
+    // A failed sign-in is one of the things doctor explains, so it doesn't stop here.
+    const signedIn = await getAccount(region).catch((error: UserError) => error);
+    if (!values.json) intro(`${app.name} → ${typeof signedIn === "string" ? `AWS account ${signedIn}` : "not signed in"}, ${region}`);
+    return doctor({ app, scope, account: signedIn, region, yes: values.yes }, values.json);
+  }
   const account = await getAccount(region);
   // No banner, so logs can be piped to other tools.
   if (command === "logs") {

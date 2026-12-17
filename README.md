@@ -13,6 +13,7 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 - `dply rollback` returns to an earlier release without a rebuild.
 - `dply domain` connects your own domain name, with HTTPS.
 - `dply logs` shows, searches and follows what your app printed.
+- `dply doctor` finds problems and explains how to fix each one. It changes nothing.
 - `dply github` deploys on every push and gives each pull request its own preview. The sign-in from GitHub to AWS hasn't been tested yet.
 
 ### How it has been tested
@@ -23,6 +24,7 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 | CloudFront and the per-function roles | Not yet | Yes |
 | `deploy`, `rollback` and `destroy` from start to finish | Not yet | Yes |
 | Custom domains, with made-up names and certificates | Not yet | Yes |
+| `doctor` checks of the AWS account and the live site | Not yet | Not yet |
 | CloudFront caching, image resizing and automatic page refresh | Not yet | Not possible |
 
 In the Floci runs, a small forwarder connected CloudFront to the server, because Floci can't do that itself.
@@ -135,6 +137,27 @@ Some things to know:
 - **The workflow uses one exact version of dply.** Run `dply github setup` again to update it.
 
 While this repository is private, its Action only works in the same owner's private repositories, and only after access is turned on in this repository's Actions settings.
+
+## Doctor
+
+```sh
+dply doctor                        # checks, and explains each problem
+dply doctor --json                 # the same, for scripts and coding agents
+```
+
+Doctor checks this computer, the project, your AWS account and the live site. Each problem says what happened, why, and what to do. It exits with an error when it finds a problem, so you can run it in CI.
+
+It looks for:
+
+- A missing AWS sign-in, an old Node.js or no `zip` command
+- Next.js that isn't installed, or a version dply hasn't tested
+- `.env` files with secrets, which Next.js packages with the server
+- Variables starting with `NEXT_PUBLIC_` whose names look secret, since visitors can read them
+- Variables the live site uses that were removed, or that changed since the last deploy
+- No AWS budget alert in the account
+- A live release that wasn't saved for rollback
+- Domains that don't show the site, and certificates that aren't valid
+- In the last day of logs: requests stopped after 30 seconds, running out of memory, errors, and slow starts
 
 ## Logs
 

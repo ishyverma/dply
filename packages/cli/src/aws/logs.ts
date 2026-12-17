@@ -54,3 +54,26 @@ export async function* readLogs(input: {
     await new Promise((done) => setTimeout(done, input.pollMs ?? 2000));
   }
 }
+
+/** Returns up to `limit` lines from `start` on that match the pattern, oldest first. */
+export async function scanLogs(input: {
+  group: string;
+  region: string;
+  start: number;
+  pattern: string;
+  limit: number;
+}): Promise<string[]> {
+  const client = new CloudWatchLogsClient({ region: input.region });
+  const pages = paginateFilterLogEvents(
+    { client },
+    { logGroupName: input.group, startTime: input.start, filterPattern: input.pattern },
+  );
+  const lines: string[] = [];
+  for await (const page of pages) {
+    for (const event of page.events ?? []) {
+      lines.push(event.message!);
+      if (lines.length >= input.limit) return lines;
+    }
+  }
+  return lines;
+}
