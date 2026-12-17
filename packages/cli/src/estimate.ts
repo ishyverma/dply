@@ -47,8 +47,8 @@ export function usage(views: number, storedBytes: number, shape: Shape = NEXTJS)
     logGb: server ? gigabytes(PER_VIEW.logKilobytes) : 0,
     trafficGb: gigabytes(PER_VIEW.kilobytes),
     cdnRequest: requests,
-    // A static site's function runs on every file. Next.js's skips its static files.
-    cdnFunction: shape.kind === "static" ? requests : views,
+    // The function runs for pages, not for built files.
+    cdnFunction: views,
   };
 }
 

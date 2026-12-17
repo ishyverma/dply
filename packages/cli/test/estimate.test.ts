@@ -65,7 +65,7 @@ test("never shows a small cost as free", () => {
 test("a static site costs nothing for a server, and an API nothing for files", async () => {
   const { usage } = await import("../src/estimate.js");
   const site = usage(1_000_000, 0, { memoryMb: 1024, kind: "static" });
-  expect(site).toMatchObject({ serverRequest: 0, serverGbSecond: 0, queueRequest: 0, logGb: 0, cdnRequest: 6_000_000, cdnFunction: 6_000_000 });
+  expect(site).toMatchObject({ serverRequest: 0, serverGbSecond: 0, queueRequest: 0, logGb: 0, cdnRequest: 6_000_000, cdnFunction: 1_000_000 });
   const api = usage(1_000_000, 0, { memoryMb: 512, kind: "server" });
   expect(api).toMatchObject({ serverRequest: 1_000_000, serverGbSecond: 100_000, storageRead: 0, tableRead: 0, cdnRequest: 1_000_000 });
 });

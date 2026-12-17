@@ -71,3 +71,11 @@ test("pretty paths find their index.html", async () => {
   expect(uri("/about/")).toBe("/about/index.html");
   expect(uri("/assets/app.js")).toBe("/assets/app.js");
 });
+
+test("built files skip the function, which only pages need", () => {
+  const cdn = find("aws:cloudfront/distribution:Distribution", "cdn")!;
+  expect(cdn.orderedCacheBehaviors).toHaveLength(1);
+  expect(cdn.orderedCacheBehaviors[0]).toMatchObject({ pathPattern: "assets/*", cachePolicyId: "658327ea-f89d-4fab-a63d-7e88639e58f6" });
+  expect(cdn.orderedCacheBehaviors[0].functionAssociations).toBeUndefined();
+  expect(cdn.defaultCacheBehavior.functionAssociations).toHaveLength(1);
+});

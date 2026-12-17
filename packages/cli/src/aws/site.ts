@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
@@ -624,6 +624,9 @@ export const STATIC_VIEWER_REQUEST = `function handler(event) {
   return request;
 }`;
 
+/** Folders where site tools put built files. They need no path rewriting. */
+const ASSET_FOLDERS = ["assets", "_astro", "static"];
+
 /** Files whose names change when they do, so browsers may keep them for a year. */
 const HASHED = /(^|\/)(assets|_astro|static)\/.*[.-][A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
 
@@ -692,6 +695,17 @@ export function staticSite(scope: Scope, build: StaticBuild, options: SiteOption
         responseHeadersPolicyId: headers?.id,
         functionAssociations: [{ eventType: "viewer-request", functionArn: viewerRequest.arn }],
       },
+      // CloudFront's function costs a little per run, so built files skip it.
+      orderedCacheBehaviors: ASSET_FOLDERS.filter((name) => existsSync(join(build.files, name))).map((name) => ({
+        pathPattern: `${name}/*`,
+        targetOriginId: "s3",
+        viewerProtocolPolicy: "redirect-to-https",
+        compress: true,
+        allowedMethods: ["GET", "HEAD"],
+        cachedMethods: ["GET", "HEAD"],
+        cachePolicyId: CACHING_OPTIMIZED,
+        responseHeadersPolicyId: headers?.id,
+      })),
       customErrorResponses: build.spa ? page("/index.html", 200) : build.notFound ? page("/404.html", 404) : [],
       restrictions: { geoRestriction: { restrictionType: "none" } },
       aliases: domains.names,
