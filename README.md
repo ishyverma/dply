@@ -6,6 +6,7 @@ Deploy web apps to your own AWS account, without learning AWS first: Next.js, No
 
 ## What works
 
+- `dply init` writes a `dply.json` with your app's settings, such as memory, timeout and how to build and start it.
 - `dply plan` builds your app, then shows what would change and what it may cost. It creates nothing in AWS.
 - `dply deploy` shows the plan, asks for approval and deploys. Give it a GitHub link to deploy a repository without downloading it yourself.
 - `dply destroy` removes the app, its data and its environment variables.
@@ -27,6 +28,7 @@ Deploy web apps to your own AWS account, without learning AWS first: Next.js, No
 | `doctor` checks of the AWS account and the live site, except an invalid certificate | Not yet | Yes |
 | CloudFront caching, image resizing and automatic page refresh | Not yet | Not possible |
 | Node.js and Go servers: `deploy`, requests, variables, logs, rollback, `doctor` | Not yet | Yes |
+| Settings from `dply.json`, including after a rollback | Not yet | Yes |
 
 In the Floci runs, a small forwarder connected CloudFront to the server, because Floci can't do that itself. The Node.js and Go servers were sent requests through Lambda directly.
 
@@ -67,6 +69,38 @@ dply downloads the repository into a temporary folder, installs its dependencies
 AWS gives [new customers](https://aws.amazon.com/free/faqs/) $100 in credits and a free plan that lasts up to six months. Most people don't need a card to sign up, and AWS says it won't charge you unless you move to a paid plan. You can't get it if you already have an AWS account or had one before. AWS limits the free plan to selected services, and dply has not been tested on it yet.
 
 When the plan ends, AWS closes the account unless you upgrade. Use it for testing, not for a site you want to keep.
+
+## Settings
+
+Most apps need no settings. To change them, run `dply init` in the app's folder. It writes a `dply.json` with what dply would use anyway:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/ishyverma/dply/main/dply.schema.json",
+  "name": "shop-api",
+  "type": "node",
+  "memory": 1024,
+  "timeout": 30
+}
+```
+
+Your editor suggests and checks every setting as you type, and dply stops with a clear message if one is wrong.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `name` | The app's name in AWS | The name in package.json or go.mod |
+| `region` | The AWS region | `AWS_REGION`, or `us-east-1` |
+| `type` | `nextjs`, `node` or `go` | Worked out from the files |
+| `build` | The command that builds the app. For Go, it runs before `go build` | The `build` script |
+| `start` | Node.js: the command that starts the server, such as `node dist/server.js`. Go: the program, such as `./cmd/api` | The `start` script, or the only program |
+| `port` | The port the server listens on, if it can't read `PORT` | `8080` |
+| `memory` | Memory in MB, from 128 to 10240. More memory also gives more CPU | `1024` |
+| `timeout` | Seconds a request may take, up to 60 | `30` |
+| `include` | Files or folders the server reads while running | `public`, `static`, `views`, `templates` and `assets` |
+
+`build`, `start`, `port` and `include` are for Node.js and Go servers. A command-line option such as `--region` wins over the file.
+
+Memory and timeout are saved with each release, so `dply rollback` brings back the settings that release had. `dply doctor` tells you when to change them, for example when the server runs out of memory.
 
 ## Node.js and Go servers
 
