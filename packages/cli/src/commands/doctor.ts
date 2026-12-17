@@ -39,7 +39,10 @@ export async function doctor(
   const { account } = input;
   const local = [
     attempt("this computer", async () => checkTools({ node: process.version, hasZip: hasZip() })),
-    attempt("the project", async () => checkProject(readProject(input.app.dir))),
+    // Without the code, as when managing an app by --name, there is no project to check.
+    attempt("the project", async () =>
+      existsSync(join(input.app.dir, "package.json")) ? checkProject(readProject(input.app.dir)) : [],
+    ),
   ];
   const groups = await Promise.all(typeof account === "string" ? [...local, ...remote({ ...input, account })] : local);
   if (typeof account !== "string") groups.unshift([signedOut(account)]);

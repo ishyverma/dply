@@ -38,6 +38,8 @@ export function loadApp(input: { dir: string; name?: string; allowUntested?: boo
   const dir = resolve(input.dir);
   const packagePath = join(dir, "package.json");
   if (!existsSync(packagePath)) {
+    // Managing a deployed app, such as one deployed from a GitHub link, needs only its name.
+    if (input.name !== undefined && !input.building) return { dir, name: toAppName(input.name) };
     throw new UserError(`No package.json in ${dir}.`, "Run this inside a Next.js project, or pass its folder.");
   }
 
