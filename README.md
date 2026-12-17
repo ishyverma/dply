@@ -1,6 +1,6 @@
 # dply
 
-Deploy web apps to your own AWS account, without learning AWS first: Next.js, Node.js and TypeScript servers such as Express, and Go servers.
+Deploy web apps to your own AWS account, without learning AWS first: Next.js, Node.js and TypeScript servers such as Express, Go servers, and static sites such as Vite, React and Astro.
 
 `dply` is a working name. The project is an early prototype: every command works on [Floci](https://github.com/floci-io/floci), a local copy of AWS, but hasn't yet been tested from start to finish on real AWS. Don't use it for production apps yet.
 
@@ -90,13 +90,15 @@ Your editor suggests and checks every setting as you type, and dply stops with a
 | --- | --- | --- |
 | `name` | The app's name in AWS | The name in package.json or go.mod |
 | `region` | The AWS region | `AWS_REGION`, or `us-east-1` |
-| `type` | `nextjs`, `node` or `go` | Worked out from the files |
+| `type` | `nextjs`, `node`, `go` or `static` | Worked out from the files |
 | `build` | The command that builds the app. For Go, it runs before `go build` | The `build` script |
 | `start` | Node.js: the command that starts the server, such as `node dist/server.js`. Go: the program, such as `./cmd/api` | The `start` script, or the only program |
 | `port` | The port the server listens on, if it can't read `PORT` | `8080` |
 | `memory` | Memory in MB, from 128 to 10240. More memory also gives more CPU | `1024` |
 | `timeout` | Seconds a request may take, up to 60 | `30` |
 | `include` | Files or folders the server reads while running | `public`, `static`, `views`, `templates` and `assets` |
+| `output` | Static sites: the folder the build writes | The first of `dist`, `build`, `out` and `public` with an `index.html` |
+| `spa` | Static sites: answer unknown paths with `index.html`, for apps that route in the browser | `true` for Vite and Create React App |
 | `redirects` | Send visitors from one address to another. See below | None |
 | `headers` | Headers added to every response. See below | None |
 | `crons` | Paths dply calls on a schedule. See below | None |
@@ -164,7 +166,9 @@ dply tells apps apart by their files:
 | --- | --- |
 | `package.json` that lists `next` | A Next.js app |
 | `go.mod` | A Go server |
-| Any other `package.json` | A Node.js server, in JavaScript or TypeScript |
+| `package.json` with a `start` script, or no site tool | A Node.js server, in JavaScript or TypeScript |
+| `package.json` with a site tool such as Vite, Astro or Create React App, and no `start` script | A static site |
+| `index.html`, and no `package.json` | A static site of plain files |
 
 **Node.js and TypeScript.** dply runs your `build` script if there is one, then bundles the server and its packages into one file with [esbuild](https://esbuild.github.io). It starts from the file your `start` script runs, such as `node dist/server.js`, or from `main` in package.json. Express, Fastify, Hono, Koa and plain `node:http` all work.
 
@@ -182,6 +186,18 @@ Limits for these apps:
 - Memory and files on disk are lost when Lambda starts a new copy, so keep data in a database.
 - Packages with native code, such as `bcrypt`, can't be bundled yet. Most have a JavaScript version, such as `bcryptjs`.
 - Static sites, such as Vite or React apps without a server, aren't supported yet.
+
+## Static sites
+
+A site of files, with no server: Vite, React, Vue, Astro, Eleventy, Docusaurus and the like, or a folder of plain HTML. `examples/static-site` is one.
+
+dply runs your build, takes the folder it writes, and puts the files in a private S3 bucket that only CloudFront can read. Nothing runs while nobody visits, so an idle site costs only its storage, usually well under a cent a month.
+
+- `/about` serves `about/index.html`, as most site tools expect.
+- An app that routes in the browser gets `index.html` for every unknown path. dply turns this on for Vite and Create React App. Set `"spa"` in `dply.json` to choose.
+- Otherwise a `404.html`, if the site has one, answers for missing pages.
+- Files in `assets`, `_astro` and `static` with a hash in their name, such as `index-Bx81kP2a.js`, are cached for a year. Everything else is checked on each visit, so a deploy shows at once.
+- Redirects, headers, custom domains, previews and rollback work as for other apps. Logs, memory, timeout and scheduled jobs don't apply, since there is no server.
 
 ## Costs
 
