@@ -214,8 +214,6 @@ Some things to know:
 - **A closed pull request with merge conflicts keeps its preview**, because GitHub doesn't run workflows for it. Remove it with `dply destroy --pr 12`.
 - **The workflow uses one exact version of dply.** Run `dply github setup` again to update it.
 
-While this repository is private, its Action only works in the same owner's private repositories, and only after access is turned on in this repository's Actions settings.
-
 ## Doctor
 
 ```sh
