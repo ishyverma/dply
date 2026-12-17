@@ -99,6 +99,7 @@ Your editor suggests and checks every setting as you type, and dply stops with a
 | `include` | Files or folders the server reads while running | `public`, `static`, `views`, `templates` and `assets` |
 | `redirects` | Send visitors from one address to another. See below | None |
 | `headers` | Headers added to every response. See below | None |
+| `crons` | Paths dply calls on a schedule. See below | None |
 
 `build`, `start`, `port` and `include` are for Node.js and Go servers. A command-line option such as `--region` wins over the file.
 
@@ -130,9 +131,30 @@ Your editor suggests and checks every setting as you type, and dply stops with a
 
 Up to 10 headers, added to every response, including Next.js's static files. They replace any header of the same name that your app sends.
 
+### Scheduled jobs
+
+```json
+"crons": [
+  { "path": "/api/send-reminders", "schedule": "0 9 * * 1-5", "timezone": "Asia/Kolkata" },
+  { "path": "/api/cleanup", "schedule": "@daily" }
+]
+```
+
+dply calls each path with `GET` on its schedule, in the usual cron format: minute, hour, day, month, weekday. Times are in UTC unless you give a `timezone`. Works for Next.js, Node.js and Go apps, and the plan lists them before you deploy.
+
+A scheduled call has the header `x-dply-cron: 1`. dply removes that header from visitors' requests, so your app can trust it:
+
+```js
+if (request.headers["x-dply-cron"] !== "1") return new Response("Not found", { status: 404 });
+```
+
+- A job has the app's `timeout`, at most 60 seconds, and a failed job isn't retried, since it may not be safe to run twice.
+- AWS can't limit both the day of the month and the weekday in one schedule, and doesn't allow steps such as `*/2` in the weekday.
+- Up to 20 jobs. AWS's free use covers 14 million calls a month.
+
 ### Saved with each release
 
-Memory, timeout, redirects and headers are saved with each release, so `dply rollback` brings back the settings that release had. `dply doctor` tells you when to change them, for example when the server runs out of memory.
+Memory, timeout, redirects, headers and scheduled jobs are saved with each release, so `dply rollback` brings back the settings that release had. `dply doctor` tells you when to change them, for example when the server runs out of memory.
 
 ## Node.js and Go servers
 
