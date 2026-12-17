@@ -65,7 +65,7 @@ export async function deploy({ app, scope, account, region, yes }: Target, planO
   if (found) {
     // The live copy plus every release kept for rollback.
     const stored = sizeOf(build.folder) * (scope.stage === PRODUCTION ? KEEP + 1 : 1);
-    log.info(describeEstimate(found, stored, region, { memoryMb: build.memory ?? DEFAULT_MEMORY, nextjs: build.kind === "nextjs" }));
+    log.info(describeEstimate(found, stored, region, { memoryMb: build.memory ?? DEFAULT_MEMORY, kind: build.kind }));
   } else {
     log.warn("AWS's prices couldn't be loaded, so there is no cost estimate this time.");
   }

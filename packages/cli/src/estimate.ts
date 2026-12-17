@@ -3,12 +3,15 @@ import type { Prices } from "./aws/prices.js";
 /** What one page view is assumed to use. Shown to the user with the estimate. */
 export const PER_VIEW = { serverSeconds: 0.2, kilobytes: 100, files: 5, logKilobytes: 1 };
 
-/** What is deployed: Next.js uses a refresh queue, a cache table and stored files; other servers don't. */
+/**
+ * What is deployed. Next.js uses a server, a refresh queue, a cache table and stored
+ * files. Other servers use only the server, and static sites only stored files.
+ */
 export interface Shape {
   memoryMb: number;
-  nextjs: boolean;
+  kind: "nextjs" | "server" | "static";
 }
-const NEXTJS: Shape = { memoryMb: 1024, nextjs: true };
+const NEXTJS: Shape = { memoryMb: 1024, kind: "nextjs" };
 
 /** AWS's monthly allowances that don't expire. Every app in the account shares them. */
 const FREE: Partial<Usage> = {
@@ -31,17 +34,21 @@ type Usage = Record<keyof Prices, number>;
 
 export function usage(views: number, storedBytes: number, shape: Shape = NEXTJS): Usage {
   const gigabytes = (kilobytes: number) => (views * kilobytes) / 1024 ** 2;
+  const nextjs = shape.kind === "nextjs";
+  const server = shape.kind !== "static";
+  const requests = views * (shape.kind === "server" ? 1 : 1 + PER_VIEW.files);
   return {
-    serverRequest: views,
-    serverGbSecond: views * PER_VIEW.serverSeconds * (shape.memoryMb / 1024),
+    serverRequest: server ? views : 0,
+    serverGbSecond: server ? views * PER_VIEW.serverSeconds * (shape.memoryMb / 1024) : 0,
     storageGbMonth: storedBytes / 1024 ** 3,
-    storageRead: shape.nextjs ? views : 0,
-    tableRead: shape.nextjs ? views : 0,
-    queueRequest: shape.nextjs ? QUEUE_CHECKS : 0,
-    logGb: gigabytes(PER_VIEW.logKilobytes),
+    storageRead: shape.kind === "server" ? 0 : views,
+    tableRead: nextjs ? views : 0,
+    queueRequest: nextjs ? QUEUE_CHECKS : 0,
+    logGb: server ? gigabytes(PER_VIEW.logKilobytes) : 0,
     trafficGb: gigabytes(PER_VIEW.kilobytes),
-    cdnRequest: views * (shape.nextjs ? 1 + PER_VIEW.files : 1),
-    cdnFunction: views,
+    cdnRequest: requests,
+    // A static site's function runs on every file. Next.js's skips its static files.
+    cdnFunction: shape.kind === "static" ? requests : views,
   };
 }
 
@@ -58,7 +65,7 @@ export function dollars(amount: number): string {
 }
 
 export function describeEstimate(prices: Prices, storedBytes: number, region: string, shape: Shape = NEXTJS): string {
-  const unit = shape.nextjs ? "page views" : "requests";
+  const unit = shape.kind === "server" ? "requests" : "page views";
   const rows = [
     ["No visitors", 0],
     [`100,000 ${unit}`, 100_000],
@@ -73,9 +80,11 @@ export function describeEstimate(prices: Prices, storedBytes: number, region: st
     ...rows.map(([label, views]) => `${label.padEnd(24)}${cell(views, true).padEnd(16)}${cell(views, false)}`),
     "",
     "Free use is AWS's monthly allowance, shared by everything in your account.",
-    shape.nextjs
+    shape.kind === "nextjs"
       ? `Assumes each view runs the server for ${PER_VIEW.serverSeconds} seconds and sends ${PER_VIEW.kilobytes} KB in ${PER_VIEW.files + 1} requests.`
-      : `Assumes each request runs the server for ${PER_VIEW.serverSeconds} seconds with ${shape.memoryMb} MB, and sends ${PER_VIEW.kilobytes} KB.`,
+      : shape.kind === "server"
+        ? `Assumes each request runs the server for ${PER_VIEW.serverSeconds} seconds with ${shape.memoryMb} MB, and sends ${PER_VIEW.kilobytes} KB.`
+        : `Assumes each view sends ${PER_VIEW.kilobytes} KB in ${PER_VIEW.files + 1} requests. There is no server to pay for.`,
     "Not included: your database, other services, image resizing and tax.",
     "This is an estimate. Set an AWS budget alert to catch surprises.",
   ].join("\n");
