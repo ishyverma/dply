@@ -58,6 +58,40 @@
         "type": "string",
         "minLength": 1
       }
+    },
+    "redirects": {
+      "description": "Send visitors from one address to another, such as from www.example.com to example.com. Checked in order.",
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "description": "Only redirect visitors who came to this host name, such as www.example.com.",
+            "type": "string",
+            "pattern": "^[a-z0-9.-]+$"
+          },
+          "from": {
+            "description": "The path to redirect, such as /old, or /blog/* for everything below it. Default with host: every path.",
+            "type": "string",
+            "pattern": "^\\/(?:\\*|[^\\s*?#]*?(?:\\/\\*)?)$"
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(\\/|https?:\\/\\/)",
+            "description": "Where to send visitors. A * at the end is replaced by what the * in from matched."
+          },
+          "permanent": {
+            "description": "Whether browsers and search engines should remember it. Default: true.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "to"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false,

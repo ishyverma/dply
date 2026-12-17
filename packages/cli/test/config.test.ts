@@ -65,3 +65,20 @@ test("the published schema matches the rules", () => {
   const file = JSON.parse(readFileSync(join(import.meta.dirname, "../../../dply.schema.json"), "utf8"));
   expect(file, "Run `pnpm --filter dply-cli schema` to update it.").toEqual(jsonSchema());
 });
+
+test("checks redirects", () => {
+  const ok = [
+    { from: "/old", to: "/new" },
+    { from: "/blog/*", to: "https://blog.example.com/*", permanent: false },
+    { host: "www.example.com", to: "https://example.com/*" },
+    { from: "/*", to: "/maintenance" },
+  ];
+  expect(parseConfig({ redirects: ok }).redirects).toEqual(ok);
+  const bad = (rule: object) => () => parseConfig({ redirects: [rule] });
+  expect(bad({ to: "/new" })).toThrow("Give from, host or both");
+  expect(bad({ from: "old", to: "/new" })).toThrow("Use a path");
+  expect(bad({ from: "/a*b", to: "/new" })).toThrow("Use a path");
+  expect(bad({ from: "/old", to: "new" })).toThrow("Use a path such as /new");
+  expect(bad({ from: "/old", to: "/new/*" })).toThrow("needs a * at the end of from");
+  expect(bad({ host: "https://www.example.com", to: "/" })).toThrow("without https://");
+});

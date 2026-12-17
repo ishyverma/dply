@@ -10,6 +10,39 @@ export const SCHEMA_URL = "https://raw.githubusercontent.com/ishyverma/dply/main
 export const DEFAULT_MEMORY = 1024;
 export const DEFAULT_TIMEOUT = 30;
 
+/** A path, or a path ending in /* that matches everything below it. */
+const PATH = /^\/(?:\*|[^\s*?#]*?(?:\/\*)?)$/;
+
+export const redirectSchema = z
+  .strictObject({
+    host: z
+      .string()
+      .regex(/^[a-z0-9.-]+$/, "Use a host name such as www.example.com, without https://.")
+      .optional()
+      .describe("Only redirect visitors who came to this host name, such as www.example.com."),
+    from: z
+      .string()
+      .regex(PATH, "Use a path such as /old, or /blog/* for everything below /blog.")
+      .optional()
+      .describe("The path to redirect, such as /old, or /blog/* for everything below it. Default with host: every path."),
+    to: z
+      .string()
+      .min(1)
+      .regex(/^(\/|https?:\/\/)/, "Use a path such as /new, or a full address such as https://example.com.")
+      .describe("Where to send visitors. A * at the end is replaced by what the * in from matched."),
+    permanent: z
+      .boolean()
+      .optional()
+      .describe("Whether browsers and search engines should remember it. Default: true."),
+  })
+  .refine((rule) => rule.from !== undefined || rule.host !== undefined, "Give from, host or both.")
+  .refine(
+    (rule) => !rule.to.endsWith("*") || (rule.from ?? "/*").endsWith("*"),
+    "A * at the end of to needs a * at the end of from.",
+  );
+
+export type Redirect = z.infer<typeof redirectSchema>;
+
 export const configSchema = z
   .strictObject({
     $schema: z.string().optional(),
@@ -58,6 +91,11 @@ export const configSchema = z
       .array(z.string().min(1))
       .optional()
       .describe("Files or folders the server reads while running, copied next to it. public, static, views, templates and assets are always copied."),
+    redirects: z
+      .array(redirectSchema)
+      .max(50)
+      .optional()
+      .describe("Send visitors from one address to another, such as from www.example.com to example.com. Checked in order."),
   })
   .describe("Settings for deploying this app with dply.");
 
