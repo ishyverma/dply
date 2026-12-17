@@ -19,6 +19,7 @@ import {
   type Finding,
 } from "../doctor.js";
 import type { Kind } from "../app.js";
+import { DEFAULT_MEMORY, DEFAULT_TIMEOUT } from "../config.js";
 import { findEntry } from "../build-server.js";
 import { UserError } from "../errors.js";
 import type { Target } from "./deploy.js";
@@ -259,5 +260,6 @@ async function logs(target: Target): Promise<Finding[]> {
     pattern: '?REPORT ?"Task timed out" ?ERROR',
     limit: LOG_LIMIT,
   });
-  return checkLogs(summarizeLogs(lines), LOG_WINDOW.label);
+  const { memory = DEFAULT_MEMORY, timeout = DEFAULT_TIMEOUT } = target.app.config;
+  return checkLogs(summarizeLogs(lines), LOG_WINDOW.label, { memory, timeout });
 }

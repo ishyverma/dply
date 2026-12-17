@@ -19,8 +19,6 @@ export interface Finding {
   cost?: string;
 }
 
-/** The server's time limit, from site.ts. */
-const SERVER_TIMEOUT_SECONDS = 30;
 const SLOW_START_MS = 2000;
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -197,14 +195,18 @@ export function summarizeLogs(messages: string[]): LogSummary {
   return summary;
 }
 
-export function checkLogs(summary: LogSummary, since: string): Finding[] {
+/** `settings` are the app's memory in MB and timeout in seconds, from dply.json or the defaults. */
+export function checkLogs(summary: LogSummary, since: string, settings = { memory: 1024, timeout: 30 }): Finding[] {
+  const bigger = Math.min(10240, settings.memory * 2);
   const found: Finding[] = [];
   if (summary.timeouts > 0) {
     found.push({
       severity: "problem",
-      title: `${plural(summary.timeouts, "request")} in the last ${since} took over ${SERVER_TIMEOUT_SECONDS} seconds and ${summary.timeouts === 1 ? "was" : "were"} stopped`,
-      why: `The server stops any request after ${SERVER_TIMEOUT_SECONDS} seconds. A slow database query or outside API is the usual cause.`,
-      fix: `Run \`dply logs --since ${since} --search "Task timed out"\` and look at what the app printed just before.`,
+      title: `${plural(summary.timeouts, "request")} in the last ${since} took over ${settings.timeout} seconds and ${summary.timeouts === 1 ? "was" : "were"} stopped`,
+      why: `The server stops any request after ${settings.timeout} seconds. A slow database query or outside API is the usual cause.`,
+      fix: `Run \`dply logs --since ${since} --search "Task timed out"\` and look at what the app printed just before.${
+        settings.timeout < 60 ? ` If the work really needs longer, set "timeout" in dply.json, up to 60, and run \`dply deploy\`.` : ""
+      }`,
     });
   }
   const memory = summary.memoryMb ? `${summary.memoryMb} MB` : "its memory";
@@ -213,14 +215,16 @@ export function checkLogs(summary: LogSummary, since: string): Finding[] {
       severity: "problem",
       title: `The server ran out of memory in the last ${since}`,
       why: `Each copy of the server has ${memory}. A request that goes over is stopped and the visitor sees an error.`,
-      fix: "Look for pages that load large files or long lists at once, and load them in parts. dply can't give the server more memory yet.",
+      fix: `Set "memory": ${bigger} in dply.json and run \`dply deploy\`. If it keeps growing, look for pages that load large files or long lists at once.`,
+      cost: "Double the memory costs double per second of server time, though more CPU often makes requests faster.",
     });
   } else if (summary.peakMemory >= 0.9) {
     found.push({
       severity: "warning",
       title: `The server used ${Math.round(summary.peakMemory * 100)}% of its memory in the last ${since}`,
       why: `Each copy has ${memory}. Going over stops the request.`,
-      fix: "Look for pages that load large files or long lists at once, and load them in parts.",
+      fix: `Set "memory": ${bigger} in dply.json and run \`dply deploy\`, or load large files and lists in parts.`,
+      cost: "Double the memory costs double per second of server time.",
     });
   }
   if (summary.errors > 0) {
@@ -236,7 +240,7 @@ export function checkLogs(summary: LogSummary, since: string): Finding[] {
       severity: "note",
       title: `${plural(summary.slowStarts, "visitor")} waited over ${SLOW_START_MS / 1000} seconds for the server to start`,
       why: "A new copy of the server loads all its code first. This happens after a quiet spell or when traffic grows.",
-      fix: "Large packages used by server code make this slower. Import them only in the pages that need them.",
+      fix: 'Import large packages only where they are needed. More "memory" in dply.json also gives more CPU, which shortens starts.',
     });
   }
   return found;

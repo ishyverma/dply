@@ -132,3 +132,13 @@ test("checks what each kind of app needs", () => {
   expect(checkProject({ kind: "node", entry: "src/server.ts", envFiles: secret })).toEqual([]);
   expect(titles(checkProject({ kind: "node", envFiles: [] }))).toEqual(["problem: dply can't find the file that starts your server"]);
 });
+
+test("points at the setting in dply.json that fixes it", () => {
+  const summary = { requests: 5, timeouts: 1, outOfMemory: 1, errors: 0, peakMemory: 1, memoryMb: 512, slowStarts: 0 };
+  const [timeout, memory] = checkLogs(summary, "1d", { memory: 512, timeout: 20 });
+  expect(timeout!.title).toContain("took over 20 seconds");
+  expect(timeout!.fix).toContain('set "timeout" in dply.json, up to 60');
+  expect(memory!.fix).toContain('Set "memory": 1024 in dply.json');
+  // Nothing to raise past the limits.
+  expect(checkLogs(summary, "1d", { memory: 10240, timeout: 60 })[0]!.fix).not.toContain("timeout");
+});
