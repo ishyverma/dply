@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { spinner } from "@clack/prompts";
 import { withoutCredentials } from "./build.js";
+import { STATIC_TOOLS } from "./app.js";
 import { UserError } from "./errors.js";
 
 /** A GitHub repository, and where the app sits in it. */
@@ -137,10 +138,10 @@ export function download(repo: Repo, subfolder: string): Download {
         `${label} has no app dply can deploy in ${where}.`,
         found.length > 0
           ? `Found one in ${found.join(", ")}. Deploy it with:\n  dply deploy https://github.com/${label}/tree/${branch}/${found[0]}`
-          : "dply deploys Next.js, Node.js servers with a start script, and Go servers. If the app is in a folder, open that folder on GitHub and copy its link.",
+          : "dply deploys Next.js, Node.js servers with a start script, Go servers and static sites. If the app is in a folder, open that folder on GitHub and copy its link.",
       );
     }
-    // A Go app downloads its own modules when it builds.
+    // A Go app downloads its own modules when it builds, and a plain site has nothing to install.
     if (existsSync(join(dir, "package.json"))) install(findInstaller(dir, top));
     return { dir, label, remove };
   } catch (error) {
@@ -150,16 +151,18 @@ export function download(repo: Repo, subfolder: string): Download {
 }
 
 /**
- * True for a Next.js app, a Go module, or a Node.js package that starts a server. A
- * workspace's top package.json usually has no start script, so it doesn't count.
+ * True for a Next.js app, a Go module, a Node.js package that starts a server, or a
+ * static site. A workspace's top package.json usually has none of these, so it
+ * doesn't count.
  */
 export function isApp(dir: string): boolean {
   if (existsSync(join(dir, "go.mod"))) return true;
   try {
     const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, Record<string, string>>;
-    return Boolean(pkg.dependencies?.next ?? pkg.devDependencies?.next ?? pkg.scripts?.start);
+    const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+    return Boolean(deps.next ?? pkg.scripts?.start ?? STATIC_TOOLS.some((tool) => deps[tool]));
   } catch {
-    return false;
+    return existsSync(join(dir, "index.html"));
   }
 }
 

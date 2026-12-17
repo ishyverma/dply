@@ -57,3 +57,9 @@ test("installs nothing first for a Go app", () => {
     "shop: npm ci",
   );
 });
+
+test("installs nothing for a site of plain files", () => {
+  const site = install(["repo/apps/shop/index.html"]);
+  expect(site.status).toBe(0);
+  expect(site.lines).toEqual(["A site of plain files, so there is nothing to install."]);
+});

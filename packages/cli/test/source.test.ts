@@ -66,9 +66,12 @@ test("finds apps in a repository", async () => {
     write("examples/nextjs", { dependencies: { next: "16.5.0" } });
     write("apps/web", { devDependencies: { next: "16.5.0" } });
     write("packages/cli", { dependencies: { zod: "4" } });
+    write("sites/docs", { devDependencies: { vitepress: "2" } });
+    mkdirSync(join(top, "sites/plain"), { recursive: true });
+    writeFileSync(join(top, "sites/plain/index.html"), "hi");
     write("node_modules/next-app", { dependencies: { next: "16.5.0" } });
     expect(isApp(top)).toBe(false);
-    expect(findApps(top)).toEqual(["apps/web", "examples/nextjs"]);
+    expect(findApps(top)).toEqual(["apps/web", "examples/nextjs", "sites/docs", "sites/plain"]);
   } finally {
     rmSync(top, { recursive: true, force: true });
   }

@@ -13,10 +13,10 @@ case "$folder/" in
   *) echo "::error::The app's folder has to be inside the repository."; exit 1 ;;
 esac
 
-# A Go app downloads its modules while it builds.
-if [ ! -f "$folder/package.json" ] && [ -f "$folder/go.mod" ]; then
-  echo "A Go app, so there are no packages to install first."
-  exit 0
+# A Go app downloads its modules while it builds, and a plain site has none.
+if [ ! -f "$folder/package.json" ]; then
+  if [ -f "$folder/go.mod" ]; then echo "A Go app, so there are no packages to install first."; exit 0; fi
+  if [ -f "$folder/index.html" ] || [ -f "$folder/public/index.html" ]; then echo "A site of plain files, so there is nothing to install."; exit 0; fi
 fi
 
 # Looks upwards in the same order as OpenNext, so both pick the same one.
