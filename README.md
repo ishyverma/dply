@@ -1,6 +1,6 @@
 # dply
 
-Deploy Next.js to your own AWS account, without learning AWS first.
+Deploy web apps to your own AWS account, without learning AWS first: Next.js, Node.js and TypeScript servers such as Express, and Go servers.
 
 `dply` is a working name. The project is an early prototype, so don't use it for production apps yet.
 
@@ -26,8 +26,9 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 | Custom domains, with made-up names and certificates | Not yet | Yes |
 | `doctor` checks of the AWS account and the live site, except an invalid certificate | Not yet | Yes |
 | CloudFront caching, image resizing and automatic page refresh | Not yet | Not possible |
+| Node.js and Go servers: `deploy`, requests, variables, logs, rollback, `doctor` | Not yet | Yes |
 
-In the Floci runs, a small forwarder connected CloudFront to the server, because Floci can't do that itself.
+In the Floci runs, a small forwarder connected CloudFront to the server, because Floci can't do that itself. The Node.js and Go servers were sent requests through Lambda directly.
 
 Your app runs on Lambda behind CloudFront, with its files in a private S3 bucket. Nothing it creates has an hourly charge. AWS bills you directly for usage, storage and logs.
 
@@ -42,6 +43,8 @@ node packages/cli/dist/index.js plan --dir examples/nextjs
 node packages/cli/dist/index.js deploy --dir examples/nextjs
 node packages/cli/dist/index.js destroy --dir examples/nextjs
 ```
+
+`examples/node-api` (Express in TypeScript) and `examples/go-api` work the same way.
 
 The first run downloads its own copy of Pulumi to `~/.dply`.
 
@@ -64,6 +67,33 @@ dply downloads the repository into a temporary folder, installs its dependencies
 AWS gives [new customers](https://aws.amazon.com/free/faqs/) $100 in credits and a free plan that lasts up to six months. Most people don't need a card to sign up, and AWS says it won't charge you unless you move to a paid plan. You can't get it if you already have an AWS account or had one before. AWS limits the free plan to selected services, and dply has not been tested on it yet.
 
 When the plan ends, AWS closes the account unless you upgrade. Use it for testing, not for a site you want to keep.
+
+## Node.js and Go servers
+
+dply tells apps apart by their files:
+
+| The folder has | dply deploys it as |
+| --- | --- |
+| `package.json` that lists `next` | A Next.js app |
+| `go.mod` | A Go server |
+| Any other `package.json` | A Node.js server, in JavaScript or TypeScript |
+
+**Node.js and TypeScript.** dply runs your `build` script if there is one, then bundles the server and its packages into one file with [esbuild](https://esbuild.github.io). It starts from the file your `start` script runs, such as `node dist/server.js`, or from `main` in package.json. Express, Fastify, Hono, Koa and plain `node:http` all work.
+
+**Go.** dply compiles your program for Lambda's ARM processors, so you need Go installed. If the module has several programs, it picks the one at the top, or the one named like the app (`--name`).
+
+**Your server must listen on the port in the `PORT` environment variable.** Then it runs unchanged. dply starts it inside Lambda and passes each request to it. Folders such as `public`, `static`, `views`, `templates` and `assets` are copied next to it, so files the server reads at run time are still there.
+
+Variables, logs, rollback, domains, previews and `doctor` work the same as for Next.js. CloudFront doesn't cache these apps' answers.
+
+Limits for these apps:
+
+- No WebSockets, and each request has 30 seconds.
+- Nothing keeps running between requests, such as timers or background jobs.
+- Answers can be up to 6 MB, and they are sent whole, not streamed.
+- Memory and files on disk are lost when Lambda starts a new copy, so keep data in a database.
+- Packages with native code, such as `bcrypt`, can't be bundled yet. Most have a JavaScript version, such as `bcryptjs`.
+- Static sites, such as Vite or React apps without a server, aren't supported yet.
 
 ## Costs
 
@@ -185,7 +215,7 @@ Logs are kept for 14 days.
 
 ## How it works
 
-1. [OpenNext](https://opennext.js.org) turns the Next.js build into Lambda functions and static files.
+1. [OpenNext](https://opennext.js.org) turns a Next.js build into Lambda functions and static files. For a Node.js or Go server, dply bundles or compiles it, and a small bridge in the same function starts it and passes requests to it.
 2. [Pulumi](https://www.pulumi.com) creates the AWS resources. The code is in `packages/cli/src/aws/site.ts`.
 3. The record of what was created goes in a private, versioned S3 bucket in your account, named `dply-state-<account>-<region>`. Its secrets are encrypted with a key kept in AWS Parameter Store.
 
@@ -201,6 +231,7 @@ Logs are kept for 14 days.
 ## Limits
 
 - Next.js 16.5 only. Other versions need `--allow-untested`.
+- For Node.js and Go servers, see [their limits](#nodejs-and-go-servers).
 - No streaming responses yet.
 - No previews for pull requests from forks.
 - No redirects between domains, such as from `example.com` to `www.example.com`.
