@@ -30,6 +30,7 @@ function arns(place: Place) {
     logs: `arn:aws:logs:${at}:log-group:/dply/${app}/${stages(kind)}/*`,
     role: `arn:aws:iam::${account}:role/${name}`,
     env: `arn:aws:ssm:${at}:parameter/dply/${app}/${kind}/env`,
+    schedule: `arn:aws:scheduler:${at}:schedule/default/${name}`,
   };
 }
 
@@ -49,6 +50,8 @@ export function boundary(place: Place): Statement[] {
     },
     { Effect: "Allow", Action: ["logs:CreateLogStream", "logs:PutLogEvents"], Resource: [arn.logs] },
     { Effect: "Allow", Action: ["ssm:GetParameters"], Resource: [`${arn.env}/*`] },
+    // Lets the scheduler's role start the app for scheduled jobs.
+    { Effect: "Allow", Action: ["lambda:InvokeFunction"], Resource: [arn.functions] },
   ];
 }
 
@@ -137,7 +140,12 @@ export function deployPermissions(place: Place, input: { stateBucket: string; st
       Effect: "Allow",
       Action: ["iam:PassRole"],
       Resource: [arn.role],
-      Condition: { StringEquals: { "iam:PassedToService": "lambda.amazonaws.com" } },
+      Condition: { StringEquals: { "iam:PassedToService": ["lambda.amazonaws.com", "scheduler.amazonaws.com"] } },
+    },
+    {
+      Effect: "Allow",
+      Action: ["scheduler:CreateSchedule", "scheduler:GetSchedule", "scheduler:UpdateSchedule", "scheduler:DeleteSchedule"],
+      Resource: [arn.schedule],
     },
 
     // AWS has no way to limit what a new one is called.

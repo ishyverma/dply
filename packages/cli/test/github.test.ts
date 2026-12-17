@@ -83,3 +83,13 @@ test("only production can change a shared headers policy", () => {
   expect(actions("preview")).toContain("cloudfront:CreateResponseHeadersPolicy");
   expect(actions("preview")).not.toContain("cloudfront:UpdateResponseHeadersPolicy");
 });
+
+test("schedules can only be made for this app, and only call its functions", () => {
+  const statements = permissions("production");
+  const schedules = statements.find((s) => s.Action.includes("scheduler:CreateSchedule"))!;
+  expect(schedules.Resource).toEqual(["arn:aws:scheduler:us-east-1:111122223333:schedule/default/shop-production-*"]);
+  const pass = statements.find((s) => s.Action.includes("iam:PassRole"))!;
+  expect(pass.Condition).toEqual({ StringEquals: { "iam:PassedToService": ["lambda.amazonaws.com", "scheduler.amazonaws.com"] } });
+  const invoke = boundary(place("production")).find((s) => s.Action.includes("lambda:InvokeFunction"))!;
+  expect(invoke.Resource).toEqual(["arn:aws:lambda:us-east-1:111122223333:function:shop-production-*"]);
+});
