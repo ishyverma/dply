@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import { build as esbuild } from "esbuild";
 import { BRIDGE, START_FILE, type Start } from "./bridge.js";
-import type { App } from "./app.js";
+import { STATIC_TOOLS, type App } from "./app.js";
 import { buildApp, loadBuild, withoutCredentials, type Build, type ServerBuild, type Settings } from "./build.js";
 import type { Config } from "./config.js";
+import { buildStatic } from "./build-static.js";
 import { UserError } from "./errors.js";
 import { findInstaller } from "./source.js";
 
@@ -43,7 +44,6 @@ export function findEntry(pkg: PackageJson, exists: (file: string) => boolean): 
   return COMMON_ENTRIES.find(exists);
 }
 
-const STATIC_TOOLS = ["vite", "astro", "@angular/core", "parcel", "gatsby", "@sveltejs/kit", "nuxt", "react-scripts"];
 
 /** Runs the build command from dply.json in the app's folder. */
 function runBuildCommand(dir: string, command: string, env: Record<string, string>, log: (line: string) => void) {
@@ -106,9 +106,9 @@ export async function buildNode(
   if (!entry) {
     const tool = STATIC_TOOLS.find((name) => deps[name]);
     throw new UserError(
-      tool ? `This looks like a ${tool} site, and dply can't deploy static sites yet.` : "dply couldn't find the file that starts your server.",
+      tool ? `This looks like a ${tool} site, but it has a start script, so dply treated it as a server.` : "dply couldn't find the file that starts your server.",
       tool
-        ? "dply deploys Next.js, Node.js servers and Go servers for now."
+        ? 'To deploy the built files as a static site, set "type": "static" in dply.json.'
         : 'Add a start script that runs it, for example "start": "node dist/server.js".',
     );
   }
@@ -251,12 +251,15 @@ function finish(folder: string, language: ServerBuild["language"], start: Start)
 
 /** Builds any kind of app dply deploys, with the settings from dply.json. */
 export async function buildFor(app: App, env: Record<string, string>, log: (line: string) => void): Promise<Build> {
+  const { config } = app;
   const build =
     app.kind === "go"
-      ? buildGo(app.dir, app.name, env, log, app.config)
+      ? buildGo(app.dir, app.name, env, log, config)
       : app.kind === "node"
-        ? await buildNode(app.dir, env, log, app.config)
-        : buildApp(app.dir, env, log);
+        ? await buildNode(app.dir, env, log, config)
+        : app.kind === "static"
+          ? buildStatic(app.dir, env, log, { build: config.build, output: config.output, spa: config.spa })
+          : buildApp(app.dir, env, log);
   const { memory, timeout, redirects, headers, crons } = app.config;
   return saveSettings(build, { memory, timeout, redirects, headers, crons });
 }

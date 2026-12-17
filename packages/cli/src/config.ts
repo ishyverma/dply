@@ -71,7 +71,7 @@ export const configSchema = z
       .optional()
       .describe("The AWS region to deploy to. Default: AWS_REGION, or us-east-1."),
     type: z
-      .enum(["nextjs", "node", "go"])
+      .enum(["nextjs", "node", "go", "static"])
       .optional()
       .describe("What kind of app this is. Default: worked out from package.json and go.mod."),
     build: z
@@ -128,6 +128,15 @@ export const configSchema = z
       )
       .optional()
       .describe("Headers added to every response, such as Content-Security-Policy or X-Frame-Options. They replace the app's own."),
+    output: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Static sites: the folder the build writes, such as dist. Default: the first of dist, build, out and public."),
+    spa: z
+      .boolean()
+      .optional()
+      .describe("Static sites: answer every unknown path with index.html, for apps that route in the browser. Default: true for Vite and Create React App."),
     crons: z
       .array(cronSchema)
       .max(20)
@@ -157,6 +166,22 @@ export function parseConfig(json: unknown): Config {
     throw new UserError(`${CONFIG_FILE} has a mistake:\n${z.prettifyError(parsed.error)}`, "Fix it, then try again. `dply init` shows a working example.");
   }
   const config = parsed.data;
+  if (config.type === "static") {
+    const unused = (["start", "port", "memory", "timeout", "include", "crons"] as const).filter((key) => config[key] !== undefined);
+    if (unused.length > 0) {
+      throw new UserError(
+        `${unused.join(", ")} ${unused.length === 1 ? "doesn't" : "don't"} apply to a static site, which has no server.`,
+        `Remove ${unused.length === 1 ? "it" : "them"} from ${CONFIG_FILE}.`,
+      );
+    }
+  } else if (config.output !== undefined || config.spa !== undefined) {
+    if (config.type !== undefined) {
+      throw new UserError("output and spa are only for static sites.", `Remove them from ${CONFIG_FILE}, or set "type": "static".`);
+    }
+  }
+  if (config.output !== undefined && (isAbsolute(config.output) || normalize(config.output).startsWith(".."))) {
+    throw new UserError(`output "${config.output}" is outside the app's folder.`, 'Use a folder inside it, such as "dist".');
+  }
   if (config.type === "nextjs") {
     const unused = (["build", "start", "port", "include"] as const).filter((key) => config[key] !== undefined);
     if (unused.length > 0) {

@@ -39,9 +39,9 @@ test("chooses which Go program to deploy", () => {
   expect(() => choosePackage([], "shop")).toThrow("no main package");
 });
 
-test("explains that static sites aren't supported yet", async () => {
+test("points a site tool with a start script at the static type", async () => {
   const dir = folder("dply-static-");
-  write(dir, "package.json", JSON.stringify({ devDependencies: { vite: "7" } }));
+  write(dir, "package.json", JSON.stringify({ scripts: { start: "vite preview" }, devDependencies: { vite: "7" } }));
   await expect(buildNode(dir, {}, () => {})).rejects.toThrow("looks like a vite site");
 });
 

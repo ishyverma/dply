@@ -158,7 +158,7 @@ function hasZip(): boolean {
 }
 
 function readProject(dir: string, kind: Kind) {
-  if (kind === "go") return { envFiles: [] };
+  if (kind === "go" || kind === "static") return { envFiles: [] };
   if (kind === "node") {
     const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
     return { envFiles: [], entry: findEntry(pkg, (file) => existsSync(join(dir, file))) };

@@ -60,7 +60,7 @@ export function envFileNames(text: string): string[] {
 }
 
 export function checkProject(input: {
-  kind?: "nextjs" | "node" | "go";
+  kind?: "nextjs" | "node" | "go" | "static";
   nextVersion?: string;
   envFiles: { file: string; text: string }[];
   /** For a Node.js app: the file its server starts from, if dply found one. */

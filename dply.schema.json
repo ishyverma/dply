@@ -20,7 +20,8 @@
       "enum": [
         "nextjs",
         "node",
-        "go"
+        "go",
+        "static"
       ]
     },
     "build": {
@@ -104,6 +105,15 @@
         "minLength": 1,
         "maxLength": 1783
       }
+    },
+    "output": {
+      "description": "Static sites: the folder the build writes, such as dist. Default: the first of dist, build, out and public.",
+      "type": "string",
+      "minLength": 1
+    },
+    "spa": {
+      "description": "Static sites: answer every unknown path with index.html, for apps that route in the browser. Default: true for Vite and Create React App.",
+      "type": "boolean"
     },
     "crons": {
       "description": "Paths dply calls on a schedule, for jobs such as sending emails or cleaning up.",

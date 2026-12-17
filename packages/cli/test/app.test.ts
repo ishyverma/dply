@@ -42,3 +42,27 @@ test("tells Next.js, Go and Node.js apps apart", async () => {
   expect(goModuleName("module api\n")).toBe("api");
   expect(goModuleName("")).toBeUndefined();
 });
+
+test("recognises static sites", async () => {
+  const { detectKind, loadApp } = await import("../src/app.js");
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+  const { join, basename } = await import("node:path");
+  const dir = mkdtempSync(join((await import("node:os")).tmpdir(), "dply-static-kind-"));
+  try {
+    writeFileSync(join(dir, "index.html"), "hi");
+    expect(detectKind(dir)).toBe("static");
+    // Named after its folder, since a plain site has no package.json.
+    expect(loadApp({ dir, building: true })).toMatchObject({ kind: "static", name: basename(dir).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24).replace(/-+$/, "") });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ devDependencies: { vite: "7" } }));
+    expect(detectKind(dir)).toBe("static");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { start: "node server.js" }, devDependencies: { vite: "7" } }));
+    expect(detectKind(dir)).toBe("node");
+    rmSync(join(dir, "package.json"));
+    rmSync(join(dir, "index.html"));
+    mkdirSync(join(dir, "public"));
+    writeFileSync(join(dir, "public", "index.html"), "hi");
+    expect(detectKind(dir)).toBe("static");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

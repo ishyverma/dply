@@ -100,3 +100,10 @@ test("checks scheduled jobs", () => {
   expect(() => parseConfig({ crons: [{ path: "/x", schedule: "every day" }] })).toThrow("isn't a schedule dply can use");
   expect(() => parseConfig({ crons: [{ path: "/x", schedule: "@daily", timezone: "Mars/Base" }] })).toThrow("isn't a time zone");
 });
+
+test("checks static site settings", () => {
+  expect(parseConfig({ type: "static", output: "dist", spa: true })).toEqual({ type: "static", output: "dist", spa: true });
+  expect(() => parseConfig({ type: "static", memory: 512, crons: [] })).toThrow("memory, crons don't apply to a static site");
+  expect(() => parseConfig({ type: "node", output: "dist" })).toThrow("only for static sites");
+  expect(() => parseConfig({ output: "../elsewhere" })).toThrow("outside the app's folder");
+});
