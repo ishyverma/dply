@@ -8,7 +8,7 @@ import type { Build, NextBuild, Origin, ServerBuild } from "../build.js";
 import { DEFAULT_MEMORY, DEFAULT_TIMEOUT } from "../config.js";
 import { resourcePrefix, type Scope } from "../scope.js";
 import type { Domains } from "./domains.js";
-import { withRedirects } from "./routing.js";
+import { responseHeaders, withRedirects } from "./routing.js";
 import { envPath } from "./env.js";
 
 // IDs of policies that AWS manages and publishes.
@@ -417,6 +417,12 @@ function cdn(scope: Scope, build: NextBuild, backend: ReturnType<typeof server>,
   };
 }
 
+/** The headers from dply.json, or nothing when there are none. */
+function headersPolicy(headers: Record<string, string> = {}) {
+  if (Object.keys(headers).length === 0) return undefined;
+  return new aws.cloudfront.ResponseHeadersPolicy("headers", responseHeaders(headers));
+}
+
 /** Passes the visitor's host name on, because the Lambda URL needs its own. */
 export const SERVER_VIEWER_REQUEST = `function handler(event) {
   var request = event.request;
@@ -481,6 +487,7 @@ export function service(scope: Scope, region: string, build: ServerBuild, env: s
     runtime: "cloudfront-js-2.0",
     code: withRedirects(SERVER_VIEWER_REQUEST, build.redirects),
   });
+  const headers = headersPolicy(build.headers);
   const distribution = new aws.cloudfront.Distribution("cdn", {
     enabled: true,
     comment: `dply: ${prefix}`,
@@ -509,6 +516,7 @@ export function service(scope: Scope, region: string, build: ServerBuild, env: s
       cachedMethods: ["GET", "HEAD"],
       cachePolicyId: CACHING_DISABLED,
       originRequestPolicyId: ALL_VIEWER_EXCEPT_HOST,
+      responseHeadersPolicyId: headers?.id,
       functionAssociations: [{ eventType: "viewer-request", functionArn: viewerRequest.arn }],
     },
     restrictions: { geoRestriction: { restrictionType: "none" } },

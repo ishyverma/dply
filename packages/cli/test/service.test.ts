@@ -41,6 +41,7 @@ beforeAll(async () => {
     folder: dir,
     server: { zip: join(dir, "server.zip"), handler: "dply-bridge.handler" },
     redirects: [{ host: "www.api.example.com", to: "https://api.example.com/*" }],
+    headers: { "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex" },
   };
   const { site } = await import("../src/aws/site.js");
   site({ name: "api", stage: "production" }, "us-east-1", build, pinEnv([{ name: "API_KEY", value: "top-secret", version: 2 }]), {
@@ -85,6 +86,13 @@ test("CloudFront sends everything to the server, uncached, with the secret and t
   const viewer = find("aws:cloudfront/function:Function", "viewer-request")!.code;
   expect(viewer).toContain("x-forwarded-host");
   expect(viewer).toContain('"host":"www.api.example.com"');
+});
+
+test("the headers from dply.json go on every response", () => {
+  const policy = find("aws:cloudfront/responseHeadersPolicy:ResponseHeadersPolicy", "headers")!;
+  expect(policy.securityHeadersConfig.frameOptions).toEqual({ frameOption: "DENY", override: true });
+  expect(policy.customHeadersConfig.items).toEqual([{ header: "X-Robots-Tag", value: "noindex", override: true }]);
+  expect(find("aws:cloudfront/distribution:Distribution", "cdn")!.defaultCacheBehavior.responseHeadersPolicyId).toBe("headers-id");
 });
 
 test("the release bucket is private", () => {
