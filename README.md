@@ -7,7 +7,7 @@ Deploy Next.js to your own AWS account, without learning AWS first.
 ## What works
 
 - `dply plan` builds your app, then shows what would change and what it may cost. It creates nothing in AWS.
-- `dply deploy` shows the plan, asks for approval and deploys.
+- `dply deploy` shows the plan, asks for approval and deploys. Give it a GitHub link to deploy a repository without downloading it yourself.
 - `dply destroy` removes the app, its data and its environment variables.
 - `dply env` sets, lists and removes environment variables.
 - `dply rollback` returns to an earlier release without a rebuild.
@@ -44,6 +44,20 @@ node packages/cli/dist/index.js destroy --dir examples/nextjs
 ```
 
 The first run downloads its own copy of Pulumi to `~/.dply`.
+
+### From a GitHub link
+
+```sh
+dply deploy https://github.com/you/app
+dply deploy https://github.com/you/monorepo/tree/main/apps/web   # an app in a folder: copy the folder's link
+dply plan https://github.com/you/app                             # see the plan and cost first
+```
+
+dply downloads the repository into a temporary folder, installs its dependencies with the tool its lock file names (pnpm, npm, yarn or bun), deploys, and deletes the folder. If the link points to a repository whose app is in a folder, dply finds it and shows the link to use.
+
+- **Private repositories** use your own GitHub sign-in. If the download is refused, run `gh auth login` and `gh auth setup-git`.
+- **Installing runs the repository's install scripts** on your computer, as cloning and installing it yourself would. They don't get your AWS or GitHub keys. Only deploy code you trust.
+- After the first deploy, manage the app with `--name`, for example `dply logs --name app`, or from a copy of the code.
 
 ### Without paying
 

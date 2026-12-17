@@ -14,14 +14,18 @@ import { releases } from "./commands/releases.js";
 import { rollback } from "./commands/rollback.js";
 import { UserError } from "./errors.js";
 import { previewStage, PRODUCTION, type Scope } from "./scope.js";
+import { download, parseRepo, type Download } from "./source.js";
 
 const HELP = `Deploy Next.js to your own AWS account.
 
 Usage: dply <command> [options]
+       dply deploy <GitHub link>   Deploy straight from a GitHub repository
 
 Commands
-  plan       Show what would change. Creates nothing in AWS.
-  deploy     Build and deploy, after you approve the plan
+  plan       Show what would change. Creates nothing in AWS:
+               plan [GitHub link]
+  deploy     Build and deploy, after you approve the plan:
+               deploy [GitHub link]
   destroy    Remove the app, its data and its variables
   doctor     Check this computer, the project, the AWS account and the
              live site, and explain how to fix each problem
@@ -37,7 +41,8 @@ Commands
   logs       Show what your app printed
 
 Options
-  --dir <folder>      Project folder (default: the current folder)
+  --dir <folder>      Project folder (default: the current folder). With a
+                      GitHub link, a folder inside the repository
   --name <name>       App name (default: the name in package.json)
   --pr <number>       Use the preview for this pull request
   --preview           With env: the variables that all previews share
@@ -50,6 +55,9 @@ Options
   --follow            Keep showing new logs. Press Ctrl+C to stop
   --json              With doctor: print the results as JSON
   --help              Show this help`;
+
+/** A repository downloaded for this run, removed when the run ends. */
+let downloaded: Download | undefined;
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -75,7 +83,8 @@ async function main() {
   if (!["plan", "deploy", "destroy", "doctor", "env", "logs", "releases", "rollback", "domain", "github"].includes(command)) {
     throw new UserError(`Unknown command "${command}".`, "Run `dply --help` to see the commands.");
   }
-  const extra = ["env", "domain", "github"].includes(command) ? undefined : rest[command === "rollback" ? 1 : 0];
+  const building = ["plan", "deploy"].includes(command);
+  const extra = ["env", "domain", "github"].includes(command) ? undefined : rest[command === "rollback" || building ? 1 : 0];
   if (extra !== undefined) {
     throw new UserError(`Unexpected "${extra}".`, "To choose a project folder, use --dir.");
   }
@@ -85,11 +94,16 @@ async function main() {
   }
 
   const region = values.region ?? process.env.AWS_REGION ?? "us-east-1";
+  if (building && rest[0] !== undefined) {
+    const repo = parseRepo(rest[0]);
+    intro(`From GitHub: ${repo.owner}/${repo.name}`);
+    downloaded = download(repo, values.dir);
+  }
   const app = loadApp({
-    dir: values.dir,
+    dir: downloaded?.dir ?? values.dir,
     name: values.name,
     allowUntested: values["allow-untested"],
-    building: ["plan", "deploy"].includes(command),
+    building,
   });
   if (values.pr !== undefined && !["plan", "deploy", "destroy", "logs"].includes(command)) {
     throw new UserError(`\`dply ${command}\` doesn't work on one preview.`, command === "env" ? "Use --preview. All previews share variables." : "Leave out --pr.");
@@ -113,7 +127,10 @@ async function main() {
   if (command === "logs") {
     return logs(scope, region, { since: values.since, search: values.search, follow: values.follow });
   }
-  intro(`${stage === PRODUCTION ? app.name : `${app.name} (${stage})`} → AWS account ${account}, ${region}`);
+  const heading = `${stage === PRODUCTION ? app.name : `${app.name} (${stage})`} → AWS account ${account}, ${region}`;
+  // A download already opened the output with its own heading.
+  if (downloaded) log.step(heading);
+  else intro(heading);
 
   const target = { app, scope, account, region, yes: values.yes };
   if (command === "env") return env(scope, region, rest);
@@ -125,13 +142,15 @@ async function main() {
   return deploy(target, command === "plan");
 }
 
-main().catch((error: unknown) => {
-  if (error instanceof UserError) {
-    log.error(`${error.message}\n${error.fix}`);
-  } else {
-    log.error(error instanceof Error ? error.message : String(error));
-  }
-  process.exitCode = 1;
-  // A progress spinner that was running keeps Node alive. The wait lets the message print.
-  setTimeout(() => process.exit(), 200).unref();
-});
+main()
+  .catch((error: unknown) => {
+    if (error instanceof UserError) {
+      log.error(`${error.message}\n${error.fix}`);
+    } else {
+      log.error(error instanceof Error ? error.message : String(error));
+    }
+    process.exitCode = 1;
+    // A progress spinner that was running keeps Node alive. The wait lets the message print.
+    setTimeout(() => process.exit(), 200).unref();
+  })
+  .finally(() => downloaded?.remove());
