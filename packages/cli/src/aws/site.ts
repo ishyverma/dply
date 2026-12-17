@@ -64,7 +64,10 @@ export interface SiteOptions {
 export function site(scope: Scope, region: string, build: Build, env: string, options: SiteOptions = {}) {
   if (build.kind === "server") return service(scope, region, build, env, options);
   const backend = server(scope, region, build, env, { boundaryArn: options.boundaryArn });
-  return cdn(scope, build, backend, options.domains ?? { names: [] });
+  const domains = options.domains ?? { names: [] };
+  const outputs = cdn(scope, build, backend, domains);
+  schedules(scope, backend.serverFunction, build.crons, backend.originSecret, domains.names[0] ?? outputs.cdnDomain, options.boundaryArn);
+  return outputs;
 }
 
 /**
@@ -210,7 +213,15 @@ export function server(scope: Scope, region: string, build: NextBuild, env: stri
     invokedViaFunctionUrl: true,
   });
 
-  return { bucket, uploads, image, serverUrl: serverUrl.functionUrl, imageUrl: imageUrl.functionUrl, originSecret: originSecret.result };
+  return {
+    bucket,
+    uploads,
+    image,
+    serverFunction: app,
+    serverUrl: serverUrl.functionUrl,
+    imageUrl: imageUrl.functionUrl,
+    originSecret: originSecret.result,
+  };
 }
 
 /** Makes a function with its own log group and a role limited to `allow`. */

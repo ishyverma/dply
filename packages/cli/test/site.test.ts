@@ -48,6 +48,7 @@ beforeAll(async () => {
     copy: [{ from: dir, to: "_assets", cached: true }],
     behaviors: [{ pattern: "_next/*", origin: "s3" }],
     headers: { "Content-Security-Policy": "default-src 'self'" },
+    crons: [{ path: "/api/revalidate", schedule: "*/30 * * * *" }],
   };
   const { site } = await import("../src/aws/site.js");
   site({ name: "demo", stage: "production" }, "us-east-1", build, pinEnv([{ name: "API_KEY", value: "top-secret", version: 3 }]));
@@ -68,7 +69,8 @@ test("the bucket is private and only this distribution can read public files", (
 
 test("no role has wildcard permissions", () => {
   const policies = made.filter((r) => r.type === "aws:iam/rolePolicy:RolePolicy");
-  expect(policies).toHaveLength(4);
+  // Four functions, and the scheduler.
+  expect(policies).toHaveLength(5);
   for (const { inputs } of policies) {
     for (const { Action, Resource } of JSON.parse(inputs.policy).Statement) {
       for (const action of Action) expect(action).not.toContain("*");
@@ -107,4 +109,11 @@ test("the headers from dply.json go on pages and files alike", () => {
   for (const behavior of [cdn.defaultCacheBehavior, ...cdn.orderedCacheBehaviors]) {
     expect(behavior.responseHeadersPolicyId).toBe("headers-id");
   }
+});
+
+test("scheduled jobs call the Next.js server", () => {
+  const schedule = find("aws:scheduler/schedule:Schedule", "cron-0");
+  expect(schedule.scheduleExpression).toBe("cron(*/30 * * * ? *)");
+  expect(schedule.target.arn).toBe("arn:aws:test:::aws:lambda/function:Function/server");
+  expect(JSON.parse(schedule.target.input)).toMatchObject({ rawPath: "/api/revalidate", headers: { "x-dply-cron": "secret" } });
 });
