@@ -90,6 +90,11 @@ export const handler = async (event) => {
   if (stopped) process.exit(1);
   const headers = { ...event.headers };
   delete headers["x-dply-origin"];
+  // A scheduled call carries the secret here. Visitors can't fake the "1" the app sees.
+  if (headers["x-dply-cron"] !== undefined) {
+    if (timingSafeEqual(digest(headers["x-dply-cron"]), expected)) headers["x-dply-cron"] = "1";
+    else delete headers["x-dply-cron"];
+  }
   // CloudFront passes the visitor's host name here, because the function URL needs its own.
   if (headers["x-forwarded-host"]) headers.host = headers["x-forwarded-host"];
   headers["x-forwarded-proto"] ??= "https";

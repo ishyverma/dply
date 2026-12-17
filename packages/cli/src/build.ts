@@ -151,6 +151,12 @@ export const handler = async (event, context) => {
     return { statusCode: 403, body: "Forbidden" };
   }
   delete event.headers["x-dply-origin"];
+  // A scheduled call carries the secret here. Visitors can't fake the "1" the app sees.
+  const cron = event.headers["x-dply-cron"];
+  if (cron !== undefined) {
+    if (timingSafeEqual(digest(cron), expected)) event.headers["x-dply-cron"] = "1";
+    else delete event.headers["x-dply-cron"];
+  }
   return app(event, context);
 };
 `;

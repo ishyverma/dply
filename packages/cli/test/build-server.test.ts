@@ -260,3 +260,28 @@ test("every setting is saved with the build, so a rollback brings them back", as
   // Unset settings stay out, so the defaults apply.
   expect(loadBuild(saveSettings(await buildNode(dir, {}, () => {}), {}).folder)).not.toHaveProperty("memory");
 }, 60_000);
+
+test("a scheduled call is marked, and visitors can't fake the mark", async () => {
+  const dir = folder("dply-cron-");
+  write(dir, "package.json", JSON.stringify({ name: "cron", main: "index.js" }));
+  write(dir, "index.js", 'require("node:http").createServer((q, s) => s.end(String(q.headers["x-dply-cron"]))).listen(process.env.PORT);');
+  const build = await buildNode(dir, {}, () => {});
+  const code = join(build.folder, "unzipped");
+  execFileSync("unzip", ["-q", build.server.zip, "-d", code]);
+  const headers = (extra: object) => ({ headers: { "x-dply-origin": "s3cret", ...extra } });
+  const run = runBridge(code, [event(headers({ "x-dply-cron": "s3cret" })), event(headers({ "x-dply-cron": "1" })), event(headers({}))]);
+  expect(run.results.map((r) => Buffer.from(r.body, "base64").toString())).toEqual(["1", "undefined", "undefined"]);
+}, 60_000);
+
+test("the Next.js guard marks scheduled calls the same way", async () => {
+  const { GUARD } = await import("../src/build.js");
+  const dir = folder("dply-guard-");
+  write(dir, "index.mjs", "export const handler = async (event) => event.headers['x-dply-cron'] ?? 'none';");
+  write(dir, "guard.mjs", GUARD);
+  write(dir, "run.mjs", `import { handler } from "./guard.mjs";
+const out = [];
+for (const value of ["s3cret", "1"]) out.push(await handler({ headers: { "x-dply-origin": "s3cret", "x-dply-cron": value } }, {}));
+console.log(JSON.stringify(out));`);
+  const result = spawnSync(process.execPath, [join(dir, "run.mjs")], { encoding: "utf8", env: { PATH: process.env.PATH, DPLY_ORIGIN_SECRET: "s3cret" } });
+  expect(JSON.parse(result.stdout)).toEqual(["1", "none"]);
+});
