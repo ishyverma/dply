@@ -5,7 +5,8 @@ import * as pulumi from "@pulumi/pulumi";
 import * as random from "@pulumi/random";
 import mime from "mime";
 import type { Build, NextBuild, Origin, ServerBuild } from "../build.js";
-import { DEFAULT_MEMORY, DEFAULT_TIMEOUT } from "../config.js";
+import { DEFAULT_MEMORY, DEFAULT_TIMEOUT, type Cron } from "../config.js";
+import { awsCron } from "../cron.js";
 import { resourcePrefix, type Scope } from "../scope.js";
 import type { Domains } from "./domains.js";
 import { responseHeaders, withRedirects } from "./routing.js";
@@ -419,6 +420,67 @@ function cdn(scope: Scope, build: NextBuild, backend: ReturnType<typeof server>,
   };
 }
 
+/**
+ * Calls the server on each schedule, as if a visitor had asked for the path. The
+ * call carries the origin secret twice: to get past the server's check, and to
+ * mark it as scheduled.
+ */
+function schedules(
+  scope: Scope,
+  server: aws.lambda.Function,
+  crons: Cron[] = [],
+  secret: pulumi.Output<string>,
+  host: pulumi.Input<string>,
+  boundaryArn?: string,
+) {
+  if (crons.length === 0) return;
+  const role = new aws.iam.Role("scheduler", {
+    permissionsBoundary: boundaryArn,
+    namePrefix: `${resourcePrefix(scope)}-`,
+    assumeRolePolicy: aws.iam.assumeRolePolicyForPrincipal({ Service: "scheduler.amazonaws.com" }),
+  });
+  const policy = new aws.iam.RolePolicy("scheduler", {
+    role: role.id,
+    policy: pulumi.jsonStringify({
+      Version: "2012-10-17",
+      Statement: [{ Effect: "Allow", Action: ["lambda:InvokeFunction"], Resource: [server.arn] }],
+    }),
+  });
+  crons.forEach((cron, i) => {
+    const [path, query = ""] = cron.path.split("?") as [string, string?];
+    new aws.scheduler.Schedule(
+      `cron-${i}`,
+      {
+        description: `dply: GET ${cron.path} on ${cron.schedule}`,
+        scheduleExpression: awsCron(cron.schedule),
+        scheduleExpressionTimezone: cron.timezone ?? "UTC",
+        flexibleTimeWindow: { mode: "OFF" },
+        target: {
+          arn: server.arn,
+          roleArn: role.arn,
+          // A job that fails isn't run twice, since it may not be safe to repeat.
+          retryPolicy: { maximumRetryAttempts: 0 },
+          input: pulumi.jsonStringify({
+            version: "2.0",
+            rawPath: path,
+            rawQueryString: query,
+            headers: {
+              host,
+              "x-forwarded-host": host,
+              "x-dply-origin": secret,
+              "x-dply-cron": secret,
+              "user-agent": "dply-cron/1",
+            },
+            requestContext: { http: { method: "GET", path, protocol: "HTTP/1.1", sourceIp: "127.0.0.1" } },
+            isBase64Encoded: false,
+          }),
+        },
+      },
+      { dependsOn: [policy] },
+    );
+  });
+}
+
 /** The headers from dply.json, or nothing when there are none. */
 function headersPolicy(headers: Record<string, string> = {}) {
   if (Object.keys(headers).length === 0) return undefined;
@@ -527,6 +589,8 @@ export function service(scope: Scope, region: string, build: ServerBuild, env: s
       ? { acmCertificateArn: domains.certificate, sslSupportMethod: "sni-only", minimumProtocolVersion: "TLSv1.2_2021" }
       : { cloudfrontDefaultCertificate: true },
   });
+
+  schedules(scope, app, build.crons, originSecret.result, domains.names[0] ?? distribution.domainName, options.boundaryArn);
 
   return {
     url: domains.names.length ? `https://${domains.names[0]}` : pulumi.interpolate`https://${distribution.domainName}`,

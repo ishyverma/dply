@@ -42,6 +42,7 @@ beforeAll(async () => {
     server: { zip: join(dir, "server.zip"), handler: "dply-bridge.handler" },
     redirects: [{ host: "www.api.example.com", to: "https://api.example.com/*" }],
     headers: { "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex" },
+    crons: [{ path: "/api/cleanup?full=1", schedule: "0 3 * * 1-5", timezone: "Asia/Kolkata" }],
   };
   const { site } = await import("../src/aws/site.js");
   site({ name: "api", stage: "production" }, "us-east-1", build, pinEnv([{ name: "API_KEY", value: "top-secret", version: 2 }]), {
@@ -103,4 +104,22 @@ test("the release bucket is private", () => {
     restrictPublicBuckets: true,
   });
   expect(made.some((r) => r.type === "aws:s3/bucketPolicy:BucketPolicy")).toBe(false);
+});
+
+test("each scheduled job calls the server through a role that can do nothing else", () => {
+  const schedule = find("aws:scheduler/schedule:Schedule", "cron-0")!;
+  expect(schedule).toMatchObject({
+    scheduleExpression: "cron(0 3 ? * 2-6 *)",
+    scheduleExpressionTimezone: "Asia/Kolkata",
+    flexibleTimeWindow: { mode: "OFF" },
+  });
+  const call = JSON.parse(schedule.target.input);
+  expect(call).toMatchObject({ rawPath: "/api/cleanup", rawQueryString: "full=1", requestContext: { http: { method: "GET" } } });
+  expect(call.headers).toMatchObject({ host: "api.example.com", "x-dply-origin": "secret", "x-dply-cron": "secret" });
+  const role = find("aws:iam/role:Role", "scheduler")!;
+  const trust = typeof role.assumeRolePolicy === "string" ? JSON.parse(role.assumeRolePolicy) : role.assumeRolePolicy;
+  expect(trust.Statement[0].Principal.Service).toBe("scheduler.amazonaws.com");
+  const [statement] = JSON.parse(find("aws:iam/rolePolicy:RolePolicy", "scheduler")!.policy).Statement;
+  expect(statement.Action).toEqual(["lambda:InvokeFunction"]);
+  expect(statement.Resource).toEqual(["arn:aws:test:::aws:lambda/function:Function/server"]);
 });
