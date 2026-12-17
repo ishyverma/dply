@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFi
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { z } from "zod";
-import type { Redirect } from "./config.js";
+import type { Cron, Redirect } from "./config.js";
 import { UserError } from "./errors.js";
 
 const fn = z.object({ handler: z.string(), bundle: z.string() });
@@ -40,6 +40,8 @@ export interface Settings {
   redirects?: Redirect[];
   /** Added to every response. */
   headers?: Record<string, string>;
+  /** Paths called on a schedule. */
+  crons?: Cron[];
 }
 
 export interface NextBuild extends Settings {
