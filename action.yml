@@ -55,6 +55,19 @@ runs:
         node-version: 24
         package-manager-cache: false
 
+    - id: kind
+      shell: bash
+      env:
+        APP_DIR: ${{ inputs.dir }}
+      run: |
+        if [ -f "$APP_DIR/go.mod" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; fi
+
+    - if: steps.kind.outputs.go == 'true' && steps.choose.outputs.action == 'deploy'
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ inputs.dir }}/go.mod
+        cache: false
+
     - name: Install dply
       shell: bash
       working-directory: ${{ github.action_path }}
