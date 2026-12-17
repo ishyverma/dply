@@ -97,10 +97,42 @@ Your editor suggests and checks every setting as you type, and dply stops with a
 | `memory` | Memory in MB, from 128 to 10240. More memory also gives more CPU | `1024` |
 | `timeout` | Seconds a request may take, up to 60 | `30` |
 | `include` | Files or folders the server reads while running | `public`, `static`, `views`, `templates` and `assets` |
+| `redirects` | Send visitors from one address to another. See below | None |
+| `headers` | Headers added to every response. See below | None |
 
 `build`, `start`, `port` and `include` are for Node.js and Go servers. A command-line option such as `--region` wins over the file.
 
-Memory and timeout are saved with each release, so `dply rollback` brings back the settings that release had. `dply doctor` tells you when to change them, for example when the server runs out of memory.
+### Redirects
+
+```json
+"redirects": [
+  { "host": "www.example.com", "to": "https://example.com/*" },
+  { "from": "/old-menu", "to": "/menu" },
+  { "from": "/blog/*", "to": "https://blog.example.com/*", "permanent": false }
+]
+```
+
+- `from` is a path, or a path ending in `/*` for everything below it. A `*` at the end of `to` is replaced by what it matched.
+- `host` limits a rule to one host name. To send `www.example.com` to `example.com`, connect both with `dply domain add`, then add the first rule above.
+- Redirects are permanent (308) unless `"permanent": false` (307). Both keep the method, so a form still arrives.
+- The query string is kept. Rules are checked in order, before your app sees the request.
+
+### Headers
+
+```json
+"headers": {
+  "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "default-src 'self'",
+  "Permissions-Policy": "camera=(), microphone=()"
+}
+```
+
+Up to 10 headers, added to every response, including Next.js's static files. They replace any header of the same name that your app sends.
+
+### Saved with each release
+
+Memory, timeout, redirects and headers are saved with each release, so `dply rollback` brings back the settings that release had. `dply doctor` tells you when to change them, for example when the server runs out of memory.
 
 ## Node.js and Go servers
 
@@ -266,7 +298,6 @@ Logs are kept for 14 days.
 - For Node.js and Go servers, see [their limits](#nodejs-and-go-servers).
 - No streaming responses yet.
 - No previews for pull requests from forks.
-- No redirects between domains, such as from `example.com` to `www.example.com`.
 - A deploy or rollback removes the other build's live files, so a browser tab left open may need a refresh.
 - macOS and Linux only.
 
