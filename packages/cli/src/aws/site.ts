@@ -8,6 +8,7 @@ import type { Build, NextBuild, Origin, ServerBuild } from "../build.js";
 import { DEFAULT_MEMORY, DEFAULT_TIMEOUT } from "../config.js";
 import { resourcePrefix, type Scope } from "../scope.js";
 import type { Domains } from "./domains.js";
+import { withRedirects } from "./routing.js";
 import { envPath } from "./env.js";
 
 // IDs of policies that AWS manages and publishes.
@@ -478,7 +479,7 @@ export function service(scope: Scope, region: string, build: ServerBuild, env: s
 
   const viewerRequest = new aws.cloudfront.Function("viewer-request", {
     runtime: "cloudfront-js-2.0",
-    code: SERVER_VIEWER_REQUEST,
+    code: withRedirects(SERVER_VIEWER_REQUEST, build.redirects),
   });
   const distribution = new aws.cloudfront.Distribution("cdn", {
     enabled: true,

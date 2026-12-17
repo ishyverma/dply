@@ -40,6 +40,7 @@ beforeAll(async () => {
     id: "b1",
     folder: dir,
     server: { zip: join(dir, "server.zip"), handler: "dply-bridge.handler" },
+    redirects: [{ host: "www.api.example.com", to: "https://api.example.com/*" }],
   };
   const { site } = await import("../src/aws/site.js");
   site({ name: "api", stage: "production" }, "us-east-1", build, pinEnv([{ name: "API_KEY", value: "top-secret", version: 2 }]), {
@@ -81,7 +82,9 @@ test("CloudFront sends everything to the server, uncached, with the secret and t
   expect(cdn.orderedCacheBehaviors ?? []).toEqual([]);
   expect(cdn.aliases).toEqual(["api.example.com"]);
   expect(cdn.viewerCertificate.acmCertificateArn).toBe("arn:cert");
-  expect(find("aws:cloudfront/function:Function", "viewer-request")!.code).toContain("x-forwarded-host");
+  const viewer = find("aws:cloudfront/function:Function", "viewer-request")!.code;
+  expect(viewer).toContain("x-forwarded-host");
+  expect(viewer).toContain('"host":"www.api.example.com"');
 });
 
 test("the release bucket is private", () => {
