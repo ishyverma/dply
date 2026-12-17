@@ -6,9 +6,36 @@ import { UserError } from "./errors.js";
 /** Next.js minor versions we have built and checked with the pinned OpenNext. */
 const TESTED_NEXT = ["16.5"];
 
+export type Kind = "nextjs" | "node" | "go";
+
 export interface App {
   dir: string;
   name: string;
+  /** Unknown when only the name was given, to manage an app without its code. */
+  kind?: Kind;
+}
+
+interface PackageJson {
+  name?: string;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+}
+
+const readJson = (path: string) => JSON.parse(readFileSync(path, "utf8")) as PackageJson;
+
+/** Next.js first, since a Next.js app's package.json also makes it look like Node.js. Then Go, which may keep a package.json for styling tools. */
+export function detectKind(dir: string): Kind | undefined {
+  const packagePath = join(dir, "package.json");
+  const pkg = existsSync(packagePath) ? readJson(packagePath) : undefined;
+  if (pkg?.dependencies?.next ?? pkg?.devDependencies?.next) return "nextjs";
+  if (existsSync(join(dir, "go.mod"))) return "go";
+  return pkg ? "node" : undefined;
+}
+
+/** The last part of a Go module path: "shop" for github.com/acme/shop. */
+export function goModuleName(goMod: string): string | undefined {
+  const path = goMod.match(/^module\s+(\S+)/m)?.[1];
+  return path?.replace(/\/v\d+$/, "").split("/").at(-1);
 }
 
 /** Short enough that generated AWS names stay inside the 63-character bucket limit. */
@@ -37,16 +64,21 @@ export function isTestedNext(version: string): boolean {
 export function loadApp(input: { dir: string; name?: string; allowUntested?: boolean; building: boolean }): App {
   const dir = resolve(input.dir);
   const packagePath = join(dir, "package.json");
-  if (!existsSync(packagePath)) {
+  const kind = detectKind(dir);
+  if (!kind) {
     // Managing a deployed app, such as one deployed from a GitHub link, needs only its name.
     if (input.name !== undefined && !input.building) return { dir, name: toAppName(input.name) };
-    throw new UserError(`No package.json in ${dir}.`, "Run this inside a Next.js project, or pass its folder.");
+    throw new UserError(
+      `No package.json or go.mod in ${dir}.`,
+      "Run this inside a Next.js, Node.js or Go project, or pass its folder with --dir.",
+    );
   }
 
-  const pkg = JSON.parse(readFileSync(packagePath, "utf8")) as { name?: string };
-  const app = { dir, name: toAppName(input.name ?? pkg.name ?? "") };
-  // Other commands work before the dependencies are installed.
-  if (!input.building) return app;
+  const defaultName =
+    kind === "go" ? goModuleName(readFileSync(join(dir, "go.mod"), "utf8")) : readJson(packagePath).name;
+  const app: App = { dir, kind, name: toAppName(input.name ?? defaultName ?? "") };
+  // Other commands work before the dependencies are installed, and other kinds have no version list.
+  if (!input.building || kind !== "nextjs") return app;
 
   let nextVersion: string;
   try {

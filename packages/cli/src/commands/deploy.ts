@@ -13,7 +13,8 @@ import { KEEP, newReleaseId, ReleaseStore, type Release } from "../aws/releases.
 import { site, type SiteOptions } from "../aws/site.js";
 import { openStack, temporaryState } from "../aws/stack.js";
 import { createState, findState } from "../aws/state.js";
-import { buildApp, sizeOf, type Build } from "../build.js";
+import { sizeOf, type Build } from "../build.js";
+import { buildFor } from "../build-server.js";
 import { kindOf, PRODUCTION, type Scope } from "../scope.js";
 import type { Live } from "./releases.js";
 import { describeEstimate } from "../estimate.js";
@@ -33,7 +34,7 @@ export async function deploy({ app, scope, account, region, yes }: Target, planO
   let output = "";
   let build: Build;
   try {
-    build = buildApp(app.dir, Object.fromEntries(env.map((v) => [v.name, v.value])), (line) => (output = line));
+    build = await buildFor(app, Object.fromEntries(env.map((v) => [v.name, v.value])), (line) => (output = line));
   } catch (error) {
     building.stop("Build failed");
     console.error(output);

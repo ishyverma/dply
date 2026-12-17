@@ -38,6 +38,7 @@ beforeAll(async () => {
   writeFileSync(join(dir, "hello.txt"), "");
   const code = { zip: join(dir, "hello.txt"), handler: "index.handler" };
   const build: Build = {
+    kind: "nextjs",
     id: "build-1",
     folder: dir,
     server: code,

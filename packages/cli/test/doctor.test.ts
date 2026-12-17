@@ -122,3 +122,13 @@ test("puts problems first and counts them", () => {
   expect(summarize([note])).toBe("No problems found.");
   expect(summarize([problem, warning, warning])).toBe("1 problem and 2 warnings.");
 });
+
+test("checks what each kind of app needs", () => {
+  expect(titles(checkTools({ node: "v24.1.0", hasZip: true, go: false }))).toEqual(["problem: Go isn't installed"]);
+  expect(checkTools({ node: "v24.1.0", hasZip: true, go: true })).toEqual([]);
+  // Next.js checks don't apply to Go or Node.js servers.
+  const secret = [{ file: ".env", text: "DATABASE_URL=x" }];
+  expect(checkProject({ kind: "go", envFiles: secret })).toEqual([]);
+  expect(checkProject({ kind: "node", entry: "src/server.ts", envFiles: secret })).toEqual([]);
+  expect(titles(checkProject({ kind: "node", envFiles: [] }))).toEqual(["problem: dply can't find the file that starts your server"]);
+});

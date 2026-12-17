@@ -22,17 +22,34 @@ const outputSchema = z.object({
 
 export type Origin = "s3" | "default" | "imageOptimizer";
 
-export interface Build {
+/** Path to a zip and the handler inside it. */
+export interface Code {
+  zip: string;
+  handler: string;
+}
+
+export type Build = NextBuild | ServerBuild;
+
+export interface NextBuild {
+  kind: "nextjs";
   id: string;
   /** The folder that holds every file below. */
   folder: string;
-  /** Path to a zip and the handler inside it. */
-  server: { zip: string; handler: string };
+  server: Code;
   image: { zip: string; handler: string };
   revalidate: { zip: string; handler: string };
   seed: { zip: string; handler: string };
   copy: { from: string; to: string; cached: boolean }[];
   behaviors: { pattern: string; origin: Origin }[];
+}
+
+/** Any other web server, such as a Node.js or Go app, run on Lambda by bridge.ts. */
+export interface ServerBuild {
+  kind: "server";
+  language: "node" | "go";
+  id: string;
+  folder: string;
+  server: Code;
 }
 
 const KNOWN_ORIGINS = ["s3", "default", "imageOptimizer"];
@@ -75,15 +92,10 @@ export function parseOutput(json: unknown) {
 }
 
 /**
- * Wraps the server in two steps. Before the app loads, it fetches the exact
- * variable versions this release was deployed with. Then, because the function
- * URL is reachable from the internet, it turns away any request that did not
- * come through our CloudFront distribution.
+ * Fetches the exact variable versions a release was deployed with, into
+ * process.env. Needs createRequire from node:module in scope.
  */
-export const GUARD = `import { createHash, timingSafeEqual } from "node:crypto";
-import { createRequire } from "node:module";
-
-const pinned = process.env.DPLY_ENV ? process.env.DPLY_ENV.split(",") : [];
+export const ENV_LOADER = `const pinned = process.env.DPLY_ENV ? process.env.DPLY_ENV.split(",") : [];
 if (pinned.length > 0) {
   // Included in the Lambda runtime.
   const { SSMClient, GetParametersCommand } = createRequire(import.meta.url)("@aws-sdk/client-ssm");
@@ -100,7 +112,18 @@ if (pinned.length > 0) {
       for (const name of found.InvalidParameters) console.warn(\`dply: variable \${name.slice(path.length)} no longer exists\`);
     }),
   );
-}
+}`;
+
+/**
+ * Wraps the server in two steps. Before the app loads, it fetches the exact
+ * variable versions this release was deployed with. Then, because the function
+ * URL is reachable from the internet, it turns away any request that did not
+ * come through our CloudFront distribution.
+ */
+export const GUARD = `import { createHash, timingSafeEqual } from "node:crypto";
+import { createRequire } from "node:module";
+
+${ENV_LOADER}
 const { handler: app } = await import("./index.mjs");
 
 const digest = (value) => createHash("sha256").update(value).digest();
@@ -127,7 +150,7 @@ export function withoutCredentials(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !secret.test(name)));
 }
 
-export function buildApp(dir: string, env: Record<string, string>, log: (line: string) => void): Build {
+export function buildApp(dir: string, env: Record<string, string>, log: (line: string) => void): NextBuild {
   const result = spawnSync(process.execPath, [openNextPath(), "build"], {
     cwd: dir,
     env: { ...withoutCredentials(process.env), ...env },
@@ -142,7 +165,7 @@ export function buildApp(dir: string, env: Record<string, string>, log: (line: s
 }
 
 /** Collects everything a deploy needs in one folder, so it can be saved and deployed again later. */
-export function packageBuild(dir: string): Build {
+export function packageBuild(dir: string): NextBuild {
   const root = join(dir, ".open-next");
   const output = parseOutput(JSON.parse(readFileSync(join(root, "open-next.output.json"), "utf8")));
   const target = join(root, "dply");
@@ -156,7 +179,8 @@ export function packageBuild(dir: string): Build {
     execFileSync("zip", ["-qryX", join(target, `${name}.zip`), "."], { cwd: join(dir, source.bundle) });
     return { zip: `${name}.zip`, handler: source.handler };
   };
-  const saved: Omit<Build, "folder"> = {
+  const saved: Omit<NextBuild, "folder"> = {
+    kind: "nextjs",
     id: readFileSync(join(root, "assets/BUILD_ID"), "utf8").trim(),
     server: { ...zip("server", output.origins.default), handler: "dply-guard.handler" },
     image: zip("image", output.origins.imageOptimizer),
@@ -169,7 +193,7 @@ export function packageBuild(dir: string): Build {
     behaviors: output.behaviors,
   };
   writeFileSync(join(target, "build.json"), JSON.stringify(saved));
-  return loadBuild(target);
+  return loadBuild(target) as NextBuild;
 }
 
 export function sizeOf(folder: string): number {
@@ -180,8 +204,12 @@ export function sizeOf(folder: string): number {
 
 /** Reads a folder made by packageBuild. */
 export function loadBuild(folder: string): Build {
-  const saved = JSON.parse(readFileSync(join(folder, "build.json"), "utf8")) as Omit<Build, "folder">;
-  const code = (c: Build["server"]) => ({ ...c, zip: join(folder, c.zip) });
+  // Builds saved before other kinds of app existed have no kind.
+  const saved = { kind: "nextjs", ...JSON.parse(readFileSync(join(folder, "build.json"), "utf8")) } as
+    | Omit<NextBuild, "folder">
+    | Omit<ServerBuild, "folder">;
+  const code = (c: Code) => ({ ...c, zip: join(folder, c.zip) });
+  if (saved.kind === "server") return { ...saved, folder, server: code(saved.server) };
   return {
     ...saved,
     folder,

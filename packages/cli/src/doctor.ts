@@ -25,7 +25,8 @@ const SLOW_START_MS = 2000;
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-export function checkTools(input: { node: string; hasZip: boolean }): Finding[] {
+/** `go` is whether Go is installed, or undefined when the app doesn't need it. */
+export function checkTools(input: { node: string; hasZip: boolean; go?: boolean }): Finding[] {
   const found: Finding[] = [];
   const major = Number(input.node.replace(/^v/, "").split(".")[0]);
   if (major < 22) {
@@ -44,6 +45,14 @@ export function checkTools(input: { node: string; hasZip: boolean }): Finding[] 
       fix: "Install zip with your system's package manager, for example `sudo apt install zip`.",
     });
   }
+  if (input.go === false) {
+    found.push({
+      severity: "problem",
+      title: "Go isn't installed",
+      why: "This is a Go app, and dply compiles it on this computer before deploying.",
+      fix: "Install Go from https://go.dev/dl, then run doctor again.",
+    });
+  }
   return found;
 }
 
@@ -52,8 +61,24 @@ export function envFileNames(text: string): string[] {
   return [...text.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)].map((match) => match[1]!);
 }
 
-export function checkProject(input: { nextVersion?: string; envFiles: { file: string; text: string }[] }): Finding[] {
+export function checkProject(input: {
+  kind?: "nextjs" | "node" | "go";
+  nextVersion?: string;
+  envFiles: { file: string; text: string }[];
+  /** For a Node.js app: the file its server starts from, if dply found one. */
+  entry?: string;
+}): Finding[] {
   const found: Finding[] = [];
+  if (input.kind === "node" && input.entry === undefined) {
+    found.push({
+      severity: "problem",
+      title: "dply can't find the file that starts your server",
+      why: "dply bundles the server from the file your start script runs, or from main in package.json.",
+      fix: 'Add a start script that runs it, for example "start": "node dist/server.js".',
+    });
+  }
+  // The rest are about Next.js: other kinds are bundled or compiled without .env files.
+  if (input.kind !== undefined && input.kind !== "nextjs") return found;
   if (input.nextVersion === undefined) {
     found.push({
       severity: "warning",

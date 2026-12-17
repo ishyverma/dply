@@ -47,3 +47,13 @@ test("never looks outside the repository", () => {
   expect(outside.status).toBe(1);
   expect(outside.lines[0]).toContain("inside the repository");
 });
+
+test("installs nothing first for a Go app", () => {
+  const go = install(["repo/apps/shop/go.mod"]);
+  expect(go.status).toBe(0);
+  expect(go.lines).toEqual(["A Go app, so there are no packages to install first."]);
+  // A Go app with styling tools in package.json still installs them.
+  expect(install(["repo/apps/shop/go.mod", "repo/apps/shop/package.json", "repo/apps/shop/package-lock.json"]).lines.at(-1)).toBe(
+    "shop: npm ci",
+  );
+});

@@ -55,21 +55,26 @@ interface Installer {
   dir: string;
 }
 
+/** The same order as OpenNext and action/install-app.sh, so all three pick the same tool. */
 const LOCK_FILES: [string, string, string[]][] = [
-  ["pnpm-lock.yaml", "pnpm", ["install", "--frozen-lockfile"]],
-  ["bun.lock", "bun", ["install", "--frozen-lockfile"]],
   ["bun.lockb", "bun", ["install", "--frozen-lockfile"]],
-  ["yarn.lock", "yarn", ["install", "--frozen-lockfile"]],
+  ["bun.lock", "bun", ["install", "--frozen-lockfile"]],
   ["package-lock.json", "npm", ["ci"]],
+  ["yarn.lock", "yarn", ["install", "--frozen-lockfile"]],
+  ["pnpm-lock.yaml", "pnpm", ["install", "--frozen-lockfile"]],
 ];
 
-/** Finds the nearest lock file between the app and the top of the repository. */
+/** Finds the nearest lock file between the app and `top`, such as the top of the repository. */
 export function findInstaller(appDir: string, top: string, exists: (path: string) => boolean = existsSync): Installer {
+  const inside = top.endsWith(sep) ? top : top + sep;
   for (let dir = appDir; ; dir = dirname(dir)) {
     for (const [file, tool, args] of LOCK_FILES) {
-      if (exists(join(dir, file))) return { tool, args, dir };
+      if (!exists(join(dir, file))) continue;
+      // Yarn 2 and later keep their settings in this file, and renamed the option.
+      if (tool === "yarn" && exists(join(dir, ".yarnrc.yml"))) return { tool, args: ["install", "--immutable"], dir };
+      return { tool, args, dir };
     }
-    if (dir === top || !dir.startsWith(top + sep)) break;
+    if (dir === top || !dir.startsWith(inside) || dirname(dir) === dir) break;
   }
   return { tool: "npm", args: ["install"], dir: appDir };
 }
@@ -124,18 +129,19 @@ export function download(repo: Repo, subfolder: string): Download {
     if (dir !== top && !dir.startsWith(top + sep)) {
       throw new UserError(`--dir ${subfolder} is outside the repository.`, "Give a folder inside it, for example --dir apps/web.");
     }
-    if (!isNextApp(dir)) {
+    if (!isApp(dir)) {
       const where = relative(top, dir) || "its top folder";
-      const found = findNextApps(top);
+      const found = findApps(top);
       const branch = ref ?? git(["-C", top, "rev-parse", "--abbrev-ref", "HEAD"]).stdout.trim();
       throw new UserError(
-        `${label} has no Next.js app in ${where}.`,
+        `${label} has no app dply can deploy in ${where}.`,
         found.length > 0
           ? `Found one in ${found.join(", ")}. Deploy it with:\n  dply deploy https://github.com/${label}/tree/${branch}/${found[0]}`
-          : "If the app is in a folder, open that folder on GitHub and copy its link.",
+          : "dply deploys Next.js, Node.js servers with a start script, and Go servers. If the app is in a folder, open that folder on GitHub and copy its link.",
       );
     }
-    install(findInstaller(dir, top));
+    // A Go app downloads its own modules when it builds.
+    if (existsSync(join(dir, "package.json"))) install(findInstaller(dir, top));
     return { dir, label, remove };
   } catch (error) {
     remove();
@@ -143,24 +149,28 @@ export function download(repo: Repo, subfolder: string): Download {
   }
 }
 
-/** True when the folder's package.json lists Next.js. */
-export function isNextApp(dir: string): boolean {
+/**
+ * True for a Next.js app, a Go module, or a Node.js package that starts a server. A
+ * workspace's top package.json usually has no start script, so it doesn't count.
+ */
+export function isApp(dir: string): boolean {
+  if (existsSync(join(dir, "go.mod"))) return true;
   try {
     const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, Record<string, string>>;
-    return Boolean(pkg.dependencies?.next ?? pkg.devDependencies?.next);
+    return Boolean(pkg.dependencies?.next ?? pkg.devDependencies?.next ?? pkg.scripts?.start);
   } catch {
     return false;
   }
 }
 
-/** Folders up to three levels down that hold a Next.js app, as paths inside the repository. */
-export function findNextApps(top: string, depth = 3): string[] {
+/** Folders up to three levels down that hold an app, as paths inside the repository. */
+export function findApps(top: string, depth = 3): string[] {
   const found: string[] = [];
   const visit = (dir: string, level: number) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".") || entry.name === "node_modules") continue;
       const child = join(dir, entry.name);
-      if (isNextApp(child)) found.push(relative(top, child).split(sep).join("/"));
+      if (isApp(child)) found.push(relative(top, child).split(sep).join("/"));
       else if (level < depth) visit(child, level + 1);
     }
   };

@@ -4,7 +4,7 @@ import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 import * as random from "@pulumi/random";
 import mime from "mime";
-import type { Build, Origin } from "../build.js";
+import type { Build, NextBuild, Origin, ServerBuild } from "../build.js";
 import { SERVER_GB } from "../estimate.js";
 import { resourcePrefix, type Scope } from "../scope.js";
 import type { Domains } from "./domains.js";
@@ -13,6 +13,7 @@ import { envPath } from "./env.js";
 // IDs of policies that AWS manages and publishes.
 const CACHING_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
 const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
+const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 
 const LOG_DAYS = 14;
 
@@ -59,6 +60,7 @@ export interface SiteOptions {
 }
 
 export function site(scope: Scope, region: string, build: Build, env: string, options: SiteOptions = {}) {
+  if (build.kind === "server") return service(scope, region, build, env, options);
   const backend = server(scope, region, build, env, { boundaryArn: options.boundaryArn });
   return cdn(scope, build, backend, options.domains ?? { names: [] });
 }
@@ -67,8 +69,9 @@ export function site(scope: Scope, region: string, build: Build, env: string, op
  * Storage and functions. `env` is the output of pinEnv. Each function gets its own narrow role, unless the
  * account restricts that and existing resources are given.
  */
-export function server(scope: Scope, region: string, build: Build, env: string, options: ExistingResources = {}) {
+export function server(scope: Scope, region: string, build: NextBuild, env: string, options: ExistingResources = {}) {
   const prefix = resourcePrefix(scope);
+  const lambda = functions(scope, options);
   const bucket = options.bucketName
     ? {
         id: options.bucketName,
@@ -120,56 +123,6 @@ export function server(scope: Scope, region: string, build: Build, env: string, 
     visibilityTimeoutSeconds: 30,
     sqsManagedSseEnabled: true,
   });
-
-  const createRole = (id: string, allow: Allow[]) => {
-    const role = new aws.iam.Role(id, {
-      permissionsBoundary: options.boundaryArn,
-      namePrefix: `${prefix}-`,
-      assumeRolePolicy: aws.iam.assumeRolePolicyForPrincipal({ Service: "lambda.amazonaws.com" }),
-    });
-    const policy = new aws.iam.RolePolicy(id, {
-      role: role.id,
-      policy: pulumi.jsonStringify({
-        Version: "2012-10-17",
-        Statement: allow.map(({ actions, resources }) => ({ Effect: "Allow", Action: actions, Resource: resources })),
-      }),
-    });
-    return { arn: role.arn, ready: [policy] };
-  };
-
-  const lambda = (
-    id: string,
-    code: { zip: string; handler: string },
-    settings: {
-      memory: number;
-      timeout: number;
-      env?: Record<string, pulumi.Input<string>>;
-      allow: Allow[];
-    },
-  ) => {
-    const logs = new aws.cloudwatch.LogGroup(id, { namePrefix: `/dply/${scope.name}/${scope.stage}/${id}-`, retentionInDays: LOG_DAYS });
-    const { arn: role, ready } = options.roleArn
-      ? { arn: options.roleArn, ready: [] }
-      : createRole(id, [
-          { actions: ["logs:CreateLogStream", "logs:PutLogEvents"], resources: [pulumi.interpolate`${logs.arn}:*`] },
-          ...settings.allow,
-        ]);
-    return new aws.lambda.Function(
-      id,
-      {
-        runtime: "nodejs24.x",
-        architectures: ["arm64"],
-        role,
-        handler: code.handler,
-        code: new pulumi.asset.FileArchive(code.zip),
-        memorySize: settings.memory,
-        timeout: settings.timeout,
-        environment: { variables: settings.env ?? {} },
-        loggingConfig: { logFormat: "Text", logGroup: logs.name },
-      },
-      { dependsOn: ready },
-    );
-  };
 
   const account = aws.getCallerIdentityOutput().accountId;
   const originSecret = new random.RandomPassword("origin-secret", { length: 48, special: false });
@@ -258,7 +211,62 @@ export function server(scope: Scope, region: string, build: Build, env: string, 
   return { bucket, uploads, image, serverUrl: serverUrl.functionUrl, imageUrl: imageUrl.functionUrl, originSecret: originSecret.result };
 }
 
-function cdn(scope: Scope, build: Build, backend: ReturnType<typeof server>, domains: Domains) {
+/** Makes a function with its own log group and a role limited to `allow`. */
+function functions(scope: Scope, options: ExistingResources) {
+  const prefix = resourcePrefix(scope);
+  const createRole = (id: string, allow: Allow[]) => {
+    const role = new aws.iam.Role(id, {
+      permissionsBoundary: options.boundaryArn,
+      namePrefix: `${prefix}-`,
+      assumeRolePolicy: aws.iam.assumeRolePolicyForPrincipal({ Service: "lambda.amazonaws.com" }),
+    });
+    const policy = new aws.iam.RolePolicy(id, {
+      role: role.id,
+      policy: pulumi.jsonStringify({
+        Version: "2012-10-17",
+        Statement: allow.map(({ actions, resources }) => ({ Effect: "Allow", Action: actions, Resource: resources })),
+      }),
+    });
+    return { arn: role.arn, ready: [policy] };
+  };
+
+  const lambda = (
+    id: string,
+    code: { zip: string; handler: string },
+    settings: {
+      memory: number;
+      timeout: number;
+      env?: Record<string, pulumi.Input<string>>;
+      allow: Allow[];
+    },
+  ) => {
+    const logs = new aws.cloudwatch.LogGroup(id, { namePrefix: `/dply/${scope.name}/${scope.stage}/${id}-`, retentionInDays: LOG_DAYS });
+    const { arn: role, ready } = options.roleArn
+      ? { arn: options.roleArn, ready: [] }
+      : createRole(id, [
+          { actions: ["logs:CreateLogStream", "logs:PutLogEvents"], resources: [pulumi.interpolate`${logs.arn}:*`] },
+          ...settings.allow,
+        ]);
+    return new aws.lambda.Function(
+      id,
+      {
+        runtime: "nodejs24.x",
+        architectures: ["arm64"],
+        role,
+        handler: code.handler,
+        code: new pulumi.asset.FileArchive(code.zip),
+        memorySize: settings.memory,
+        timeout: settings.timeout,
+        environment: { variables: settings.env ?? {} },
+        loggingConfig: { logFormat: "Text", logGroup: logs.name },
+      },
+      { dependsOn: ready },
+    );
+  };
+  return lambda;
+}
+
+function cdn(scope: Scope, build: NextBuild, backend: ReturnType<typeof server>, domains: Domains) {
   const { bucket, uploads, image } = backend;
 
   const accessControl = (id: string, type: "s3" | "lambda") =>
@@ -397,6 +405,115 @@ function cdn(scope: Scope, build: Build, backend: ReturnType<typeof server>, dom
     principal: "cloudfront.amazonaws.com",
     sourceArn: distribution.arn,
     invokedViaFunctionUrl: true,
+  });
+
+  return {
+    url: domains.names.length ? `https://${domains.names[0]}` : pulumi.interpolate`https://${distribution.domainName}`,
+    cdnDomain: distribution.domainName,
+    distributionId: distribution.id,
+    bucket: bucket.bucket,
+  };
+}
+
+/** Passes the visitor's host name on, because the Lambda URL needs its own. */
+export const SERVER_VIEWER_REQUEST = `function handler(event) {
+  var request = event.request;
+  request.headers["x-forwarded-host"] = { value: request.headers.host.value };
+  return request;
+}`;
+
+/**
+ * Any other web server, such as a Node.js or Go app: one function behind
+ * CloudFront, with no caching, since an API's answers usually change.
+ */
+export function service(scope: Scope, region: string, build: ServerBuild, env: string, options: SiteOptions = {}) {
+  const prefix = resourcePrefix(scope);
+  const domains = options.domains ?? { names: [] };
+  const lambda = functions(scope, { boundaryArn: options.boundaryArn });
+  // Holds nothing public: saved releases only.
+  const bucket = new aws.s3.Bucket("files", { bucketPrefix: `${prefix}-`, forceDestroy: true });
+  new aws.s3.BucketPublicAccessBlock("files", {
+    bucket: bucket.id,
+    blockPublicAcls: true,
+    blockPublicPolicy: true,
+    ignorePublicAcls: true,
+    restrictPublicBuckets: true,
+  });
+
+  const account = aws.getCallerIdentityOutput().accountId;
+  const originSecret = new random.RandomPassword("origin-secret", { length: 48, special: false });
+  const app = lambda("server", build.server, {
+    memory: SERVER_GB * 1024,
+    timeout: 30,
+    env: {
+      PORT: "8080",
+      NODE_ENV: "production",
+      DPLY_ORIGIN_SECRET: originSecret.result,
+      DPLY_ENV_PATH: envPath(scope),
+      DPLY_ENV: env,
+    },
+    allow: [
+      {
+        actions: ["ssm:GetParameters"],
+        resources: [pulumi.interpolate`arn:aws:ssm:${region}:${account}:parameter${envPath(scope)}*`],
+      },
+    ],
+  });
+
+  const serverUrl = new aws.lambda.FunctionUrl("server", { functionName: app.name, authorizationType: "NONE" });
+  // Reachable by anyone, but the bridge rejects requests without the secret.
+  new aws.lambda.Permission("server-url", {
+    function: app.name,
+    action: "lambda:InvokeFunctionUrl",
+    principal: "*",
+    functionUrlAuthType: "NONE",
+  });
+  new aws.lambda.Permission("server-invoke", {
+    function: app.name,
+    action: "lambda:InvokeFunction",
+    principal: "*",
+    invokedViaFunctionUrl: true,
+  });
+
+  const viewerRequest = new aws.cloudfront.Function("viewer-request", {
+    runtime: "cloudfront-js-2.0",
+    code: SERVER_VIEWER_REQUEST,
+  });
+  const distribution = new aws.cloudfront.Distribution("cdn", {
+    enabled: true,
+    comment: `dply: ${prefix}`,
+    httpVersion: "http2and3",
+    isIpv6Enabled: true,
+    priceClass: "PriceClass_100",
+    origins: [
+      {
+        originId: "default",
+        domainName: serverUrl.functionUrl.apply((value) => new URL(value).hostname),
+        customOriginConfig: {
+          httpPort: 80,
+          httpsPort: 443,
+          originProtocolPolicy: "https-only",
+          originSslProtocols: ["TLSv1.2"],
+          originReadTimeout: 30,
+        },
+        customHeaders: [{ name: "x-dply-origin", value: originSecret.result }],
+      },
+    ],
+    defaultCacheBehavior: {
+      targetOriginId: "default",
+      viewerProtocolPolicy: "redirect-to-https",
+      compress: true,
+      allowedMethods: ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"],
+      cachedMethods: ["GET", "HEAD"],
+      cachePolicyId: CACHING_DISABLED,
+      originRequestPolicyId: ALL_VIEWER_EXCEPT_HOST,
+      functionAssociations: [{ eventType: "viewer-request", functionArn: viewerRequest.arn }],
+    },
+    restrictions: { geoRestriction: { restrictionType: "none" } },
+    aliases: domains.names,
+    viewerCertificate: domains.names.length
+      ? { acmCertificateArn: domains.certificate, sslSupportMethod: "sni-only", minimumProtocolVersion: "TLSv1.2_2021" }
+      : { cloudfrontDefaultCertificate: true },
   });
 
   return {

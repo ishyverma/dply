@@ -18,6 +18,8 @@ import {
   summarizeLogs,
   type Finding,
 } from "../doctor.js";
+import type { Kind } from "../app.js";
+import { findEntry } from "../build-server.js";
 import { UserError } from "../errors.js";
 import type { Target } from "./deploy.js";
 import { describeSiteRecord } from "./domain.js";
@@ -38,10 +40,12 @@ export async function doctor(
   progress?.start("Checking");
   const { account } = input;
   const local = [
-    attempt("this computer", async () => checkTools({ node: process.version, hasZip: hasZip() })),
+    attempt("this computer", async () =>
+      checkTools({ node: process.version, hasZip: hasZip(), go: input.app.kind === "go" ? hasGo() : undefined }),
+    ),
     // Without the code, as when managing an app by --name, there is no project to check.
     attempt("the project", async () =>
-      existsSync(join(input.app.dir, "package.json")) ? checkProject(readProject(input.app.dir)) : [],
+      input.app.kind ? checkProject({ kind: input.app.kind, ...readProject(input.app.dir, input.app.kind) }) : [],
     ),
   ];
   const groups = await Promise.all(typeof account === "string" ? [...local, ...remote({ ...input, account })] : local);
@@ -134,6 +138,15 @@ async function attempt(what: string, work: () => Promise<Finding[]>): Promise<Fi
   }
 }
 
+function hasGo(): boolean {
+  try {
+    execFileSync("go", ["version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function hasZip(): boolean {
   try {
     execFileSync("zip", ["-v"], { stdio: "ignore" });
@@ -143,7 +156,12 @@ function hasZip(): boolean {
   }
 }
 
-function readProject(dir: string) {
+function readProject(dir: string, kind: Kind) {
+  if (kind === "go") return { envFiles: [] };
+  if (kind === "node") {
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    return { envFiles: [], entry: findEntry(pkg, (file) => existsSync(join(dir, file))) };
+  }
   let nextVersion: string | undefined;
   try {
     nextVersion = createRequire(join(dir, "package.json"))("next/package.json").version;

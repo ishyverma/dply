@@ -52,10 +52,10 @@ test("installs with the tool whose lock file is nearest", () => {
   expect(findInstaller(app, top, has("/pnpm-lock.yaml")).args).toEqual(["install"]);
 });
 
-test("finds Next.js apps in a repository", async () => {
+test("finds apps in a repository", async () => {
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
-  const { findNextApps, isNextApp } = await import("../src/source.js");
+  const { findApps, isApp } = await import("../src/source.js");
   const top = mkdtempSync(join(tmpdir(), "dply-source-test-"));
   try {
     const write = (folder: string, pkg: object) => {
@@ -67,8 +67,8 @@ test("finds Next.js apps in a repository", async () => {
     write("apps/web", { devDependencies: { next: "16.5.0" } });
     write("packages/cli", { dependencies: { zod: "4" } });
     write("node_modules/next-app", { dependencies: { next: "16.5.0" } });
-    expect(isNextApp(top)).toBe(false);
-    expect(findNextApps(top)).toEqual(["apps/web", "examples/nextjs"]);
+    expect(isApp(top)).toBe(false);
+    expect(findApps(top)).toEqual(["apps/web", "examples/nextjs"]);
   } finally {
     rmSync(top, { recursive: true, force: true });
   }

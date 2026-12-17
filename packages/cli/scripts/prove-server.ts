@@ -23,7 +23,7 @@ import { openStack } from "../src/aws/stack.js";
 import { chooseRelease, newReleaseId, ReleaseStore, type Release } from "../src/aws/releases.js";
 import { findLogGroup, readLogs } from "../src/aws/logs.js";
 import { createState, getAccount } from "../src/aws/state.js";
-import { buildApp } from "../src/build.js";
+import { buildApp, type NextBuild } from "../src/build.js";
 
 const { values } = parseArgs({
   options: { "role-arn": { type: "string" } },
@@ -130,7 +130,7 @@ try {
 
   console.time("rollback");
   release = chooseRelease(await store.list(), release.id);
-  build = await store.load(release.id);
+  build = (await store.load(release.id)) as NextBuild;
   await stack.up();
   console.timeEnd("rollback");
   expect(release.id === firstId, "the previous release is chosen");

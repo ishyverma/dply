@@ -16,7 +16,7 @@ import { UserError } from "./errors.js";
 import { previewStage, PRODUCTION, type Scope } from "./scope.js";
 import { download, parseRepo, type Download } from "./source.js";
 
-const HELP = `Deploy Next.js to your own AWS account.
+const HELP = `Deploy Next.js, Node.js and Go web apps to your own AWS account.
 
 Usage: dply <command> [options]
        dply deploy <GitHub link>   Deploy straight from a GitHub repository
@@ -43,7 +43,7 @@ Commands
 Options
   --dir <folder>      Project folder (default: the current folder). With a
                       GitHub link, a folder inside the repository
-  --name <name>       App name (default: the name in package.json)
+  --name <name>       App name (default: the name in package.json or go.mod)
   --pr <number>       Use the preview for this pull request
   --preview           With env: the variables that all previews share
   --repo <owner/name> With github: the repository (default: this project's)

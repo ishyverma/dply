@@ -17,7 +17,7 @@ test("custom domains use their certificate and modern encryption only", async ()
   const dir = mkdtempSync(join(tmpdir(), "dply-domain-"));
   writeFileSync(join(dir, "a.txt"), "");
   const code = { zip: join(dir, "a.txt"), handler: "index.handler" };
-  const build: Build = { id: "b", folder: dir, server: code, image: code, revalidate: code, seed: code, copy: [{ from: dir, to: "_assets", cached: true }], behaviors: [] };
+  const build: Build = { kind: "nextjs", id: "b", folder: dir, server: code, image: code, revalidate: code, seed: code, copy: [{ from: dir, to: "_assets", cached: true }], behaviors: [] };
   const { site } = await import("../src/aws/site.js");
   const outputs = site({ name: "demo", stage: "production" }, "us-east-1", build, "", { domains: { names: ["shop.example"], certificate: "arn:cert" } });
   await new Promise((done) => setTimeout(done, 500));
