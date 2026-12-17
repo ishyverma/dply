@@ -77,3 +77,65 @@ function handler(event) {
   }
   return combined;
 }
+
+const REFERRER_POLICIES = [
+  "no-referrer",
+  "no-referrer-when-downgrade",
+  "origin",
+  "origin-when-cross-origin",
+  "same-origin",
+  "strict-origin",
+  "strict-origin-when-cross-origin",
+  "unsafe-url",
+];
+
+/**
+ * CloudFront's response headers policy, from the headers in dply.json. CloudFront
+ * refuses common security headers as custom ones, so those go in their own fields.
+ */
+export function responseHeaders(headers: Record<string, string>) {
+  const security: Record<string, object> = {};
+  const custom: { header: string; value: string; override: true }[] = [];
+  const refuse = (name: string, expected: string) =>
+    new UserError(`CloudFront doesn't accept ${name}: ${headers[name]} from dply.json.`, `Use ${expected}.`);
+
+  for (const [name, value] of Object.entries(headers)) {
+    const lower = name.toLowerCase();
+    if (lower === "strict-transport-security") {
+      const maxAge = value.match(/max-age=(\d+)/i)?.[1];
+      if (!maxAge) throw refuse(name, "a value with max-age, such as max-age=63072000; includeSubDomains");
+      security.strictTransportSecurity = {
+        accessControlMaxAgeSec: Number(maxAge),
+        includeSubdomains: /includeSubDomains/i.test(value),
+        preload: /preload/i.test(value),
+        override: true,
+      };
+    } else if (lower === "x-frame-options") {
+      if (!/^(DENY|SAMEORIGIN)$/i.test(value)) throw refuse(name, "DENY or SAMEORIGIN");
+      security.frameOptions = { frameOption: value.toUpperCase(), override: true };
+    } else if (lower === "x-content-type-options") {
+      if (value.toLowerCase() !== "nosniff") throw refuse(name, "nosniff");
+      security.contentTypeOptions = { override: true };
+    } else if (lower === "referrer-policy") {
+      if (!REFERRER_POLICIES.includes(value.toLowerCase())) throw refuse(name, `one of ${REFERRER_POLICIES.join(", ")}`);
+      security.referrerPolicy = { referrerPolicy: value.toLowerCase(), override: true };
+    } else if (lower === "content-security-policy") {
+      security.contentSecurityPolicy = { contentSecurityPolicy: value, override: true };
+    } else if (lower === "x-xss-protection") {
+      const match = value.match(/^([01])(?:;\s*mode=block)?(?:;\s*report=(\S+))?$/i);
+      if (!match) throw refuse(name, '0, 1, or "1; mode=block"');
+      security.xssProtection = {
+        protection: match[1] === "1",
+        modeBlock: /mode=block/i.test(value),
+        ...(match[2] ? { reportUri: match[2] } : {}),
+        override: true,
+      };
+    } else {
+      custom.push({ header: name, value, override: true });
+    }
+  }
+  return {
+    ...(Object.keys(security).length > 0 ? { securityHeadersConfig: security } : {}),
+    ...(custom.length > 0 ? { customHeadersConfig: { items: custom } } : {}),
+  };
+}

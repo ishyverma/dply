@@ -56,3 +56,43 @@ test("works with the Next.js function too", async () => {
   // Other hosts get Next.js's own cache key, as before.
   expect(handler(request("example.com")).headers["x-open-next-cache-key"].value).toMatch(/^[0-9a-f]{32}$/);
 });
+
+test("sorts headers into CloudFront's security and custom headers", async () => {
+  const { responseHeaders } = await import("../src/aws/routing.js");
+  expect(
+    responseHeaders({
+      "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+      "X-Frame-Options": "sameorigin",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "Content-Security-Policy": "default-src 'self'",
+      "X-XSS-Protection": "1; mode=block",
+      "Permissions-Policy": "camera=()",
+    }),
+  ).toEqual({
+    securityHeadersConfig: {
+      strictTransportSecurity: { accessControlMaxAgeSec: 63072000, includeSubdomains: true, preload: true, override: true },
+      frameOptions: { frameOption: "SAMEORIGIN", override: true },
+      contentTypeOptions: { override: true },
+      referrerPolicy: { referrerPolicy: "strict-origin-when-cross-origin", override: true },
+      contentSecurityPolicy: { contentSecurityPolicy: "default-src 'self'", override: true },
+      xssProtection: { protection: true, modeBlock: true, override: true },
+    },
+    customHeadersConfig: { items: [{ header: "Permissions-Policy", value: "camera=()", override: true }] },
+  });
+  expect(responseHeaders({ "X-Robots-Tag": "noindex" })).toEqual({
+    customHeadersConfig: { items: [{ header: "X-Robots-Tag", value: "noindex", override: true }] },
+  });
+  const fixFor = (headers: Record<string, string>) => {
+    try {
+      responseHeaders(headers);
+    } catch (error) {
+      return `${(error as Error).message} ${(error as { fix: string }).fix}`;
+    }
+  };
+  expect(fixFor({ "X-Frame-Options": "ALLOW-FROM x" })).toBe(
+    "CloudFront doesn't accept X-Frame-Options: ALLOW-FROM x from dply.json. Use DENY or SAMEORIGIN.",
+  );
+  expect(fixFor({ "Strict-Transport-Security": "1 year" })).toContain("Use a value with max-age");
+  expect(fixFor({ "Referrer-Policy": "sometimes" })).toContain("Use one of no-referrer");
+});
