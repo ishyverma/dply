@@ -2,7 +2,7 @@
 
 Deploy web apps to your own AWS account, without learning AWS first: Next.js, Node.js and TypeScript servers such as Express, and Go servers.
 
-`dply` is a working name. The project is an early prototype, so don't use it for production apps yet.
+`dply` is a working name. The project is an early prototype: every command works on [Floci](https://github.com/floci-io/floci), a local copy of AWS, but hasn't yet been tested from start to finish on real AWS. Don't use it for production apps yet.
 
 ## What works
 
