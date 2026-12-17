@@ -195,7 +195,12 @@ export function deployPermissions(place: Place, input: { stateBucket: string; st
         "cloudfront:CreateOriginAccessControl",
         "cloudfront:GetOriginAccessControl",
         "cloudfront:DeleteOriginAccessControl",
-        ...(kind === PRODUCTION ? ["cloudfront:UpdateCachePolicy", "cloudfront:UpdateOriginAccessControl"] : []),
+        "cloudfront:CreateResponseHeadersPolicy",
+        "cloudfront:GetResponseHeadersPolicy",
+        "cloudfront:DeleteResponseHeadersPolicy",
+        ...(kind === PRODUCTION
+          ? ["cloudfront:UpdateCachePolicy", "cloudfront:UpdateOriginAccessControl", "cloudfront:UpdateResponseHeadersPolicy"]
+          : []),
       ],
       Resource: ["*"],
     },

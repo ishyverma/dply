@@ -76,3 +76,10 @@ test("the workflow never runs code from forks with access, and pins what it uses
   expect(file).toContain('branches: ["we\\"ird"]');
   for (const [, version] of file.matchAll(/uses: \S+@(\S+)/g)) expect(version).toMatch(/^[0-9a-f]{40}$/);
 });
+
+test("only production can change a shared headers policy", () => {
+  const actions = (kind: "production" | "preview") => permissions(kind).flatMap((s) => s.Action);
+  expect(actions("production")).toContain("cloudfront:UpdateResponseHeadersPolicy");
+  expect(actions("preview")).toContain("cloudfront:CreateResponseHeadersPolicy");
+  expect(actions("preview")).not.toContain("cloudfront:UpdateResponseHeadersPolicy");
+});
