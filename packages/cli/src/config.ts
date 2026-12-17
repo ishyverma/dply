@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { z } from "zod";
+import { awsCron } from "./cron.js";
 import { UserError } from "./errors.js";
 
 export const CONFIG_FILE = "dply.json";
@@ -42,6 +43,23 @@ export const redirectSchema = z
   );
 
 export type Redirect = z.infer<typeof redirectSchema>;
+
+export const cronSchema = z.strictObject({
+  path: z
+    .string()
+    .regex(/^\/[^\s#]*$/, "Use a path on your app, such as /api/cleanup.")
+    .describe("The path dply calls with GET, such as /api/cleanup."),
+  schedule: z
+    .string()
+    .min(1)
+    .describe('When to call it, in cron format: minute hour day month weekday. "0 3 * * *" is 03:00 every day.'),
+  timezone: z
+    .string()
+    .optional()
+    .describe("The time zone the schedule is in, such as Asia/Kolkata. Default: UTC."),
+});
+
+export type Cron = z.infer<typeof cronSchema>;
 
 export const configSchema = z
   .strictObject({
@@ -110,6 +128,11 @@ export const configSchema = z
       )
       .optional()
       .describe("Headers added to every response, such as Content-Security-Policy or X-Frame-Options. They replace the app's own."),
+    crons: z
+      .array(cronSchema)
+      .max(20)
+      .optional()
+      .describe("Paths dply calls on a schedule, for jobs such as sending emails or cleaning up."),
   })
   .describe("Settings for deploying this app with dply.");
 
@@ -143,6 +166,12 @@ export function parseConfig(json: unknown): Config {
       );
     }
   }
+  for (const cron of config.crons ?? []) {
+    awsCron(cron.schedule);
+    if (cron.timezone !== undefined && !isTimeZone(cron.timezone)) {
+      throw new UserError(`"${cron.timezone}" in crons isn't a time zone.`, "Use a name such as UTC, Europe/London or Asia/Kolkata.");
+    }
+  }
   for (const item of config.include ?? []) {
     const clean = normalize(item);
     if (isAbsolute(item) || clean === ".." || clean.startsWith(`..${sep}`)) {
@@ -150,6 +179,15 @@ export function parseConfig(json: unknown): Config {
     }
   }
   return config;
+}
+
+function isTimeZone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** The JSON Schema editors use, from the same rules dply checks. */

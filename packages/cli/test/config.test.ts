@@ -92,3 +92,11 @@ test("checks headers", () => {
   expect(() => parseConfig({ headers: eleven })).toThrow("at most 10");
   expect(() => parseConfig({ headers: { "X-Empty": "" } })).toThrow("mistake");
 });
+
+test("checks scheduled jobs", () => {
+  const crons = [{ path: "/api/cleanup", schedule: "0 3 * * *" }, { path: "/api/report", schedule: "@weekly", timezone: "Asia/Kolkata" }];
+  expect(parseConfig({ crons }).crons).toEqual(crons);
+  expect(() => parseConfig({ crons: [{ path: "api/x", schedule: "@daily" }] })).toThrow("Use a path on your app");
+  expect(() => parseConfig({ crons: [{ path: "/x", schedule: "every day" }] })).toThrow("isn't a schedule dply can use");
+  expect(() => parseConfig({ crons: [{ path: "/x", schedule: "@daily", timezone: "Mars/Base" }] })).toThrow("isn't a time zone");
+});
