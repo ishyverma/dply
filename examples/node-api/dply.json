@@ -3,5 +3,11 @@
   "name": "example-node-api",
   "type": "node",
   "memory": 512,
-  "timeout": 45
+  "timeout": 45,
+  "crons": [
+    {
+      "path": "/api/cleanup",
+      "schedule": "0 3 * * *"
+    }
+  ]
 }
