@@ -301,10 +301,12 @@ function cdn(scope: Scope, build: NextBuild, backend: ReturnType<typeof server>,
     },
   });
 
+  const headers = headersPolicy(build.headers);
   const behavior = (origin: Origin) => ({
     targetOriginId: origin,
     viewerProtocolPolicy: "redirect-to-https",
     compress: true,
+    responseHeadersPolicyId: headers?.id,
     ...(origin === "s3"
       ? {
           allowedMethods: ["GET", "HEAD"],

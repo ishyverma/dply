@@ -47,6 +47,7 @@ beforeAll(async () => {
     seed: code,
     copy: [{ from: dir, to: "_assets", cached: true }],
     behaviors: [{ pattern: "_next/*", origin: "s3" }],
+    headers: { "Content-Security-Policy": "default-src 'self'" },
   };
   const { site } = await import("../src/aws/site.js");
   site({ name: "demo", stage: "production" }, "us-east-1", build, pinEnv([{ name: "API_KEY", value: "top-secret", version: 3 }]));
@@ -97,4 +98,13 @@ test("hashed files are cached for a year and other files are rechecked", () => {
 test("nothing with an hourly charge is created", () => {
   const hourly = /natGateway|loadBalancer|vpc|eip|ecs|rds/i;
   expect(made.filter((r) => hourly.test(r.type))).toEqual([]);
+});
+
+test("the headers from dply.json go on pages and files alike", () => {
+  const policy = find("aws:cloudfront/responseHeadersPolicy:ResponseHeadersPolicy", "headers");
+  expect(policy.securityHeadersConfig.contentSecurityPolicy.contentSecurityPolicy).toBe("default-src 'self'");
+  const cdn = find("aws:cloudfront/distribution:Distribution", "cdn");
+  for (const behavior of [cdn.defaultCacheBehavior, ...cdn.orderedCacheBehaviors]) {
+    expect(behavior.responseHeadersPolicyId).toBe("headers-id");
+  }
 });
