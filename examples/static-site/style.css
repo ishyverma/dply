@@ -1,0 +1,23 @@
+body {
+  margin: 0;
+  font: 18px/1.6 system-ui, sans-serif;
+  color: #1f2328;
+  background: #fafafa;
+}
+main {
+  max-width: 40rem;
+  margin: 4rem auto;
+  padding: 0 1.5rem;
+}
+a {
+  color: #0b57d0;
+}
+@media (prefers-color-scheme: dark) {
+  body {
+    color: #e6e6e6;
+    background: #161616;
+  }
+  a {
+    color: #8ab4f8;
+  }
+}

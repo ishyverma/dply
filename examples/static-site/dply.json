@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ishyverma/dply/main/dply.schema.json",
+  "name": "example-static-site",
+  "type": "static",
+  "redirects": [{ "from": "/info", "to": "/about" }],
+  "headers": {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin"
+  }
+}
