@@ -91,10 +91,11 @@ export function loadApp(input: { dir: string; name?: string; allowUntested?: boo
     );
   }
 
+  // The folder's name is the last resort: a package.json or go.mod need not name the app.
   const defaultName =
-    kind === "go"
+    (kind === "go"
       ? existsSync(join(dir, "go.mod")) ? goModuleName(readFileSync(join(dir, "go.mod"), "utf8")) : undefined
-      : existsSync(packagePath) ? readJson(packagePath).name : basename(dir);
+      : existsSync(packagePath) ? readJson(packagePath).name : undefined) ?? basename(dir);
   const app: App = { dir, kind, config, name: toAppName(input.name ?? config.name ?? defaultName ?? "") };
   // Other commands work before the dependencies are installed, and other kinds have no version list.
   if (!input.building || kind !== "nextjs") return app;

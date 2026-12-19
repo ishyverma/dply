@@ -66,3 +66,20 @@ test("recognises static sites", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("falls back to the folder's name when the project doesn't name the app", async () => {
+  const { loadApp } = await import("../src/app.js");
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const folder = (name: string, file: string, contents: string) => {
+    const dir = join(mkdtempSync(join(tmpdir(), "dply-name-")), name);
+    mkdirSync(dir);
+    writeFileSync(join(dir, file), contents);
+    return dir;
+  };
+  // npm does not require a name, and a private app often leaves it out.
+  expect(loadApp({ dir: folder("shop-api", "package.json", JSON.stringify({ scripts: { start: "node s.js" } })), building: false }).name).toBe("shop-api");
+  // A go.mod with no module line falls back the same way.
+  expect(loadApp({ dir: folder("cleanup-job", "go.mod", "go 1.24\n"), building: false }).name).toBe("cleanup-job");
+});
