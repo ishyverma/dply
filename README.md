@@ -40,7 +40,7 @@ Your app runs on Lambda behind CloudFront, with its files in a private S3 bucket
 
 ## Try it
 
-You need Node.js 22 or later, pnpm, the `zip` command, and an AWS account you are signed in to. Set an [AWS budget alert](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-create.html) first.
+You need Node.js 22 or later, pnpm, the `zip` and `unzip` commands, and an AWS account you are signed in to. Set an [AWS budget alert](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-create.html) first.
 
 ```sh
 pnpm install

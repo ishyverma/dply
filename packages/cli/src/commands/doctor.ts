@@ -42,7 +42,7 @@ export async function doctor(
   const { account } = input;
   const local = [
     attempt("this computer", async () =>
-      checkTools({ node: process.version, hasZip: hasZip(), go: input.app.kind === "go" ? hasGo() : undefined }),
+      checkTools({ node: process.version, hasZip: hasTool("zip", "-v"), hasUnzip: hasTool("unzip", "-v"), go: input.app.kind === "go" ? hasGo() : undefined }),
     ),
     // Without the code, as when managing an app by --name, there is no project to check.
     attempt("the project", async () =>
@@ -149,9 +149,9 @@ function hasGo(): boolean {
   }
 }
 
-function hasZip(): boolean {
+function hasTool(name: string, flag: string): boolean {
   try {
-    execFileSync("zip", ["-v"], { stdio: "ignore" });
+    execFileSync(name, [flag], { stdio: "ignore" });
     return true;
   } catch {
     return false;

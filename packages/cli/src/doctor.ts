@@ -24,7 +24,7 @@ const SLOW_START_MS = 2000;
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 /** `go` is whether Go is installed, or undefined when the app doesn't need it. */
-export function checkTools(input: { node: string; hasZip: boolean; go?: boolean }): Finding[] {
+export function checkTools(input: { node: string; hasZip: boolean; hasUnzip?: boolean; go?: boolean }): Finding[] {
   const found: Finding[] = [];
   const major = Number(input.node.replace(/^v/, "").split(".")[0]);
   if (major < 22) {
@@ -41,6 +41,15 @@ export function checkTools(input: { node: string; hasZip: boolean; go?: boolean 
       title: "The zip command isn't installed",
       why: "dply uses it to save each release, so you can roll back.",
       fix: "Install zip with your system's package manager, for example `sudo apt install zip`.",
+    });
+  }
+  // Separate from zip: many systems package the two apart, and rollback needs this one.
+  if (input.hasUnzip === false) {
+    found.push({
+      severity: "problem",
+      title: "The unzip command isn't installed",
+      why: "`dply rollback` uses it to open a saved release. Without it, rollback fails at the moment you need it.",
+      fix: "Install unzip with your system's package manager, for example `sudo apt install unzip`.",
     });
   }
   if (input.go === false) {

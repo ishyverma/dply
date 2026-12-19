@@ -17,7 +17,7 @@ const titles = (findings: Finding[]) => findings.map((f) => `${f.severity}: ${f.
 
 test("checks Node.js and zip", () => {
   expect(checkTools({ node: "v24.1.0", hasZip: true })).toEqual([]);
-  expect(titles(checkTools({ node: "v20.11.0", hasZip: false }))).toEqual([
+  expect(titles(checkTools({ node: "v20.11.0", hasZip: false, hasUnzip: true }))).toEqual([
     "problem: Node.js v20.11.0 is too old",
     "problem: The zip command isn't installed",
   ]);
@@ -141,4 +141,15 @@ test("points at the setting in dply.json that fixes it", () => {
   expect(memory!.fix).toContain('Set "memory": 1024 in dply.json');
   // Nothing to raise past the limits.
   expect(checkLogs(summary, "1d", { memory: 10240, timeout: 60 })[0]!.fix).not.toContain("timeout");
+});
+
+test("asks for unzip as well as zip, since rollback needs it", () => {
+  // Debian, Alpine and the Amazon Linux images package the two apart, so a
+  // machine that can save a release often cannot open one.
+  expect(titles(checkTools({ node: "v24.1.0", hasZip: true, hasUnzip: false }))).toEqual([
+    "problem: The unzip command isn't installed",
+  ]);
+  expect(checkTools({ node: "v24.1.0", hasZip: true, hasUnzip: true })).toEqual([]);
+  // Callers that don't probe for it say nothing about it.
+  expect(checkTools({ node: "v24.1.0", hasZip: true })).toEqual([]);
 });

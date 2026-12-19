@@ -100,7 +100,18 @@ export class ReleaseStore {
     const object = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: `${PREFIX}${id}/build.zip` }));
     const file = join(folder, "build.zip");
     await pipeline(object.Body as Readable, createWriteStream(file));
-    execFileSync("unzip", ["-q", file, "-d", folder]);
+    try {
+      execFileSync("unzip", ["-q", file, "-d", folder]);
+    } catch (error) {
+      // Many systems package zip and unzip apart, so saving a release can work while opening one doesn't.
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+        throw new UserError(
+          "The unzip command isn't installed, so dply can't open the saved release.",
+          "Install unzip with your system's package manager, for example `sudo apt install unzip`, then try again.",
+        );
+      }
+      throw error;
+    }
     rmSync(file);
     return loadBuild(folder);
   }
