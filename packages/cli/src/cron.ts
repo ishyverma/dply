@@ -19,7 +19,7 @@ const bad = (schedule: string, why: string) =>
  */
 export function awsCron(schedule: string): string {
   const parts = (SHORTCUTS[schedule.trim()] ?? schedule).trim().split(/\s+/);
-  if (parts.length !== 5) throw bad(schedule, `it has ${parts.length} parts, not 5.`);
+  if (parts.length !== 5) throw bad(schedule, `it has ${parts.length} ${parts.length === 1 ? "part" : "parts"}, not 5.`);
   if (parts.some((part) => !/^[0-9*,/A-Za-z-]+$/.test(part))) throw bad(schedule, "it has characters cron doesn't use.");
   let [minute, hour, day, month, weekday] = parts as [string, string, string, string, string];
 

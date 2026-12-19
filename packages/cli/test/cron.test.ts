@@ -32,3 +32,9 @@ test("lists the jobs for the plan", async () => {
     "Scheduled jobs\n  GET /api/cleanup  0 3 * * *  (UTC)\n  GET /api/x        @weekly  (Asia/Kolkata)",
   );
 });
+
+test("counts the parts of a schedule in words that read correctly", () => {
+  // "@reboot" is not a schedule AWS has, and splits into a single part.
+  expect(() => awsCron("@reboot")).toThrow("it has 1 part, not 5.");
+  expect(() => awsCron("0 3 * *")).toThrow("it has 4 parts, not 5.");
+});
