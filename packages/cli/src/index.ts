@@ -8,6 +8,7 @@ import { destroy } from "./commands/destroy.js";
 import { doctor } from "./commands/doctor.js";
 import { domain } from "./commands/domain.js";
 import { env } from "./commands/env.js";
+import { estimate, type Guess } from "./commands/estimate.js";
 import { github } from "./commands/github.js";
 import { init } from "./commands/init.js";
 import { logs } from "./commands/logs.js";
@@ -21,6 +22,7 @@ const HELP = `Deploy Next.js, Node.js and Go web apps to your own AWS account.
 
 Usage: dply <command> [options]
        dply deploy <GitHub link>   Deploy straight from a GitHub repository
+       dply estimate <web address> What a live site would cost on AWS
 
 Commands
   init       Write a dply.json with this app's settings, to change them
@@ -41,6 +43,9 @@ Commands
   github     Deploy on every push, with a preview for each pull request:
                github setup, github remove
   logs       Show what your app printed
+  estimate   Measure any live site and show what the same traffic would
+             cost on AWS. Needs no AWS account:
+               estimate <web address>
 
 Options
   --dir <folder>      Project folder (default: the current folder). With a
@@ -55,6 +60,8 @@ Options
   --since <time>      Logs from the last 30m, 2h or 1d (default: 1h)
   --search <text>     Only logs containing this text
   --follow            Keep showing new logs. Press Ctrl+C to stop
+  --type <kind>       With estimate: nextjs, server or static (default:
+                      worked out from the site's answer)
   --json              With doctor: print the results as JSON
   --help              Show this help`;
 
@@ -76,15 +83,27 @@ async function main() {
       since: { type: "string", default: "1h" },
       search: { type: "string" },
       follow: { type: "boolean", default: false },
+      type: { type: "string" },
       json: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
   });
   const [command, ...rest] = positionals;
   if (values.help || !command) return console.log(HELP);
-  if (!["init", "plan", "deploy", "destroy", "doctor", "env", "logs", "releases", "rollback", "domain", "github"].includes(command)) {
+  if (!["init", "plan", "deploy", "destroy", "doctor", "env", "logs", "releases", "rollback", "domain", "github", "estimate"].includes(command)) {
     throw new UserError(`Unknown command "${command}".`, "Run `dply --help` to see the commands.");
   }
+  if (command === "estimate") {
+    const told = values.type;
+    if (told !== undefined && !["nextjs", "server", "static"].includes(told)) {
+      throw new UserError(`"${told}" isn't a kind of app.`, "Use --type nextjs, --type server or --type static.");
+    }
+    if (rest.length > 1) throw new UserError(`Unexpected "${rest[1]}".`, "Give one web address, for example https://example.com.");
+    // No project and no sign-in: AWS publishes its prices to everyone.
+    return estimate(rest[0], values.region ?? process.env.AWS_REGION ?? "us-east-1", told as Guess | undefined);
+  }
+  if (values.type !== undefined) throw new UserError("--type only works with `dply estimate`.", "Set \"type\" in dply.json instead.");
+
   const building = ["plan", "deploy"].includes(command);
   const extra = ["env", "domain", "github"].includes(command) ? undefined : rest[command === "rollback" || building ? 1 : 0];
   if (extra !== undefined) {

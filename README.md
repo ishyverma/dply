@@ -215,6 +215,26 @@ dply runs your build, takes the folder it writes, and puts the files in a privat
 
 The free use is shared by everything in your AWS account. The numbers assume 0.2 seconds of server time and 100 KB per view, so a heavier app costs more. They leave out your database, image resizing and tax.
 
+## What a site would cost
+
+`dply estimate` measures any live site and shows what serving the same traffic
+would cost on AWS. It needs no AWS account and deploys nothing, so you can point
+it at a site before you move it.
+
+```sh
+dply estimate https://example.com
+dply estimate example.com --type server     # a Node.js or Go API
+dply estimate https://example.com --region ap-south-1
+```
+
+It asks for the page a few times, keeps the fastest answer so the connection's
+own cost is left out, weighs every file the page loads, and prices that against
+AWS's current published prices for the region.
+
+Two things it can't know, and says so: it counts every file on each view, as a
+first visit does, so returning visitors make a real bill lower; and it is not a
+comparison with what the site costs today, which only its owner can see.
+
 ## Environment variables
 
 ```sh

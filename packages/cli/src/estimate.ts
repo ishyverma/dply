@@ -1,7 +1,16 @@
 import type { Prices } from "./aws/prices.js";
 
+/** What one page view costs the app. `dply estimate` measures these from a live site. */
+export interface PerView {
+  serverSeconds: number;
+  kilobytes: number;
+  /** Files loaded besides the page itself. */
+  files: number;
+  logKilobytes: number;
+}
+
 /** What one page view is assumed to use. Shown to the user with the estimate. */
-export const PER_VIEW = { serverSeconds: 0.2, kilobytes: 100, files: 5, logKilobytes: 1 };
+export const PER_VIEW: PerView = { serverSeconds: 0.2, kilobytes: 100, files: 5, logKilobytes: 1 };
 
 /**
  * What is deployed. Next.js uses a server, a refresh queue, a cache table and stored
@@ -32,20 +41,20 @@ const QUEUE_CHECKS = (5 * 730 * 3600) / 20;
 
 type Usage = Record<keyof Prices, number>;
 
-export function usage(views: number, storedBytes: number, shape: Shape = NEXTJS): Usage {
+export function usage(views: number, storedBytes: number, shape: Shape = NEXTJS, perView: PerView = PER_VIEW): Usage {
   const gigabytes = (kilobytes: number) => (views * kilobytes) / 1024 ** 2;
   const nextjs = shape.kind === "nextjs";
   const server = shape.kind !== "static";
-  const requests = views * (shape.kind === "server" ? 1 : 1 + PER_VIEW.files);
+  const requests = views * (shape.kind === "server" ? 1 : 1 + perView.files);
   return {
     serverRequest: server ? views : 0,
-    serverGbSecond: server ? views * PER_VIEW.serverSeconds * (shape.memoryMb / 1024) : 0,
+    serverGbSecond: server ? views * perView.serverSeconds * (shape.memoryMb / 1024) : 0,
     storageGbMonth: storedBytes / 1024 ** 3,
     storageRead: shape.kind === "server" ? 0 : views,
     tableRead: nextjs ? views : 0,
     queueRequest: nextjs ? QUEUE_CHECKS : 0,
-    logGb: server ? gigabytes(PER_VIEW.logKilobytes) : 0,
-    trafficGb: gigabytes(PER_VIEW.kilobytes),
+    logGb: server ? gigabytes(perView.logKilobytes) : 0,
+    trafficGb: gigabytes(perView.kilobytes),
     cdnRequest: requests,
     // The function runs for pages, not for built files.
     cdnFunction: views,
@@ -64,7 +73,7 @@ export function dollars(amount: number): string {
   return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function describeEstimate(prices: Prices, storedBytes: number, region: string, shape: Shape = NEXTJS): string {
+export function describeEstimate(prices: Prices, storedBytes: number, region: string, shape: Shape = NEXTJS, perView: PerView = PER_VIEW): string {
   const unit = shape.kind === "server" ? "requests" : "page views";
   const rows = [
     ["No visitors", 0],
@@ -72,7 +81,7 @@ export function describeEstimate(prices: Prices, storedBytes: number, region: st
     [`1 million ${unit}`, 1_000_000],
     [`10 million ${unit}`, 10_000_000],
   ] as const;
-  const cell = (views: number, free: boolean) => dollars(monthlyCost(prices, usage(views, storedBytes, shape), free));
+  const cell = (views: number, free: boolean) => dollars(monthlyCost(prices, usage(views, storedBytes, shape, perView), free));
   return [
     `Estimated AWS cost per month in ${region}`,
     "",
@@ -81,10 +90,10 @@ export function describeEstimate(prices: Prices, storedBytes: number, region: st
     "",
     "Free use is AWS's monthly allowance, shared by everything in your account.",
     shape.kind === "nextjs"
-      ? `Assumes each view runs the server for ${PER_VIEW.serverSeconds} seconds and sends ${PER_VIEW.kilobytes} KB in ${PER_VIEW.files + 1} requests.`
+      ? `Assumes each view runs the server for ${perView.serverSeconds} seconds and sends ${perView.kilobytes} KB in ${perView.files + 1} requests.`
       : shape.kind === "server"
-        ? `Assumes each request runs the server for ${PER_VIEW.serverSeconds} seconds with ${shape.memoryMb} MB, and sends ${PER_VIEW.kilobytes} KB.`
-        : `Assumes each view sends ${PER_VIEW.kilobytes} KB in ${PER_VIEW.files + 1} requests. There is no server to pay for.`,
+        ? `Assumes each request runs the server for ${perView.serverSeconds} seconds with ${shape.memoryMb} MB, and sends ${perView.kilobytes} KB.`
+        : `Assumes each view sends ${perView.kilobytes} KB in ${perView.files + 1} requests. There is no server to pay for.`,
     "Not included: your database, other services, image resizing and tax.",
     "This is an estimate. Set an AWS budget alert to catch surprises.",
   ].join("\n");
