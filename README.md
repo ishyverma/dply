@@ -186,10 +186,9 @@ Limits for these apps:
 
 - No WebSockets, and each request has 30 seconds.
 - Nothing keeps running between requests, such as timers or background jobs.
-- Answers can be up to 6 MB, and they are sent whole, not streamed.
+- Answers are sent whole, not streamed, and go back base64-encoded, so about 4.5 MB of content fits in Lambda's 6 MB reply.
 - Memory and files on disk are lost when Lambda starts a new copy, so keep data in a database.
 - Packages with native code, such as `bcrypt`, can't be bundled yet. Most have a JavaScript version, such as `bcryptjs`.
-- Static sites, such as Vite or React apps without a server, aren't supported yet.
 
 ## Static sites
 
