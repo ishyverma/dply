@@ -68,15 +68,29 @@ export async function checkCaa({ name, root }: Domain, dns: Lookup = resolver): 
   }
 }
 
-/** True when the name shows this site over HTTPS, however its DNS is set up. */
+/**
+ * True when the name shows this site over HTTPS, however its DNS is set up.
+ *
+ * Asks for "/", which every kind of app answers. Only Next.js writes a BUILD_ID,
+ * so asking for that reported working domains as broken on Node.js, Go and
+ * static sites.
+ */
 export async function servesSite(name: string, cdnDomain: string): Promise<boolean> {
-  const buildId = async (host: string) => {
-    const response = await fetch(`https://${host}/BUILD_ID`, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
-    return response.ok ? response.text() : undefined;
+  const probe = async (host: string) => {
+    const response = await fetch(`https://${host}/`, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    return {
+      // CloudFront names itself here, whatever the app answered.
+      cdn: /cloudfront/i.test(response.headers.get("via") ?? ""),
+      status: response.status,
+      tag: response.headers.get("etag"),
+    };
   };
   try {
-    const [here, there] = await Promise.all([buildId(name), buildId(cdnDomain)]);
-    return here !== undefined && here === there;
+    // A certificate a browser would refuse makes fetch throw, so this checks HTTPS too.
+    const [here, there] = await Promise.all([probe(name), probe(cdnDomain)]);
+    if (!here.cdn || here.status !== there.status) return false;
+    // Both names reach the same site, so a strong validator has to match.
+    return here.tag === null || there.tag === null || here.tag === there.tag;
   } catch {
     return false;
   }

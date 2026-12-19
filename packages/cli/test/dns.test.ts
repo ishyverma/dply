@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { checkCaa, currentRecords, formatRecord, parseDomain, shortName } from "../src/dns.js";
+import { expect, test, vi } from "vitest";
+import { checkCaa, currentRecords, formatRecord, parseDomain, servesSite, shortName } from "../src/dns.js";
 
 const missing = () => Promise.reject(Object.assign(new Error("none"), { code: "ENODATA" }));
 const dns = (answers: object) =>
@@ -41,4 +41,48 @@ test("finds rules that block AWS certificates", async () => {
   await expect(checkCaa(domain, rules("shop.example.com", "amazon.com; account=1"))).resolves.toBeUndefined();
   // A record above the registered domain isn't ours to check.
   await expect(checkCaa(domain, rules("com", "letsencrypt.org"))).resolves.toBeUndefined();
+});
+
+test("sees a working domain on every kind of app, not just Next.js", async () => {
+  // Only Next.js writes a BUILD_ID. A static site, a Go server and a Node server
+  // answer "/" and nothing else, so asking for BUILD_ID called them broken.
+  const reply = (headers: Record<string, string>, status = 200) =>
+    new Response("", { status, headers: { via: "1.1 abc.cloudfront.net (CloudFront)", ...headers } });
+  /** Answers "/" only, the way an app with no BUILD_ID does. */
+  const serve = (hosts: Record<string, Response>) =>
+    vi.fn(async (url: string | URL) => {
+      const asked = new URL(url);
+      const answer = hosts[asked.host];
+      if (answer === undefined) throw new Error("name does not resolve, or its certificate was refused");
+      if (asked.pathname !== "/") return new Response("", { status: 404 });
+      return answer.clone();
+    }) as unknown as typeof fetch;
+
+  const original = globalThis.fetch;
+  try {
+    // The site itself, with nothing to compare but the answer both names give.
+    globalThis.fetch = serve({ "shop.example.com": reply({}), "d1.cloudfront.net": reply({}) });
+    expect(await servesSite("shop.example.com", "d1.cloudfront.net")).toBe(true);
+
+    // Matching validators prove it is the same site.
+    globalThis.fetch = serve({ "shop.example.com": reply({ etag: '"a"' }), "d1.cloudfront.net": reply({ etag: '"a"' }) });
+    expect(await servesSite("shop.example.com", "d1.cloudfront.net")).toBe(true);
+
+    // Someone else's site, or an older release: the validators disagree.
+    globalThis.fetch = serve({ "shop.example.com": reply({ etag: '"a"' }), "d1.cloudfront.net": reply({ etag: '"b"' }) });
+    expect(await servesSite("shop.example.com", "d1.cloudfront.net")).toBe(false);
+
+    // The name points somewhere that isn't this CDN.
+    globalThis.fetch = serve({
+      "shop.example.com": new Response("", { status: 200, headers: { server: "nginx" } }),
+      "d1.cloudfront.net": reply({}),
+    });
+    expect(await servesSite("shop.example.com", "d1.cloudfront.net")).toBe(false);
+
+    // A certificate a browser would refuse, or a name that doesn't resolve.
+    globalThis.fetch = serve({ "d1.cloudfront.net": reply({}) });
+    expect(await servesSite("shop.example.com", "d1.cloudfront.net")).toBe(false);
+  } finally {
+    globalThis.fetch = original;
+  }
 });
