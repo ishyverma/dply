@@ -48,6 +48,13 @@ test("never looks outside the repository", () => {
   expect(outside.lines[0]).toContain("inside the repository");
 });
 
+test("says which folder is missing when the app's folder doesn't exist", () => {
+  const typo = install([], "aps/shop");
+  expect(typo.status).toBe(1);
+  expect(typo.lines).toHaveLength(1);
+  expect(typo.lines[0]).toMatch(/^::error::There is no folder called ".*\/aps\/shop" in the repository\. Check the dir input\.$/);
+});
+
 test("installs nothing first for a Go app", () => {
   const go = install(["repo/apps/shop/go.mod"]);
   expect(go.status).toBe(0);
