@@ -39,7 +39,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm install --global pnpm@12.26.0
-      - run: action/install-app.sh examples/nextjs .
+      - run: bash action/install-app.sh examples/nextjs .
       - run: pnpm build
       - name: Build the example app
         run: |

@@ -18,7 +18,7 @@ function install(files: string[], app = "apps/shop") {
     writeFileSync(join(bin, tool), `#!/bin/sh\necho "\${PWD##*/}: ${tool} $* \${ACTIONS_ID_TOKEN_REQUEST_TOKEN}"\n`);
     chmodSync(join(bin, tool), 0o755);
   }
-  const { status, stdout } = spawnSync(script, [join(repo, app), repo], {
+  const { status, stdout } = spawnSync("bash", [script, join(repo, app), repo], {
     encoding: "utf8",
     env: { PATH: `${bin}:/usr/bin:/bin`, ACTIONS_ID_TOKEN_REQUEST_TOKEN: "secret-token" },
   });
@@ -46,6 +46,13 @@ test("never looks outside the repository", () => {
   const outside = install(["package-lock.json"], "..");
   expect(outside.status).toBe(1);
   expect(outside.lines[0]).toContain("inside the repository");
+});
+
+test("says which folder is missing when the app's folder doesn't exist", () => {
+  const typo = install([], "aps/shop");
+  expect(typo.status).toBe(1);
+  expect(typo.lines).toHaveLength(1);
+  expect(typo.lines[0]).toMatch(/^::error::There is no folder called ".*\/aps\/shop" in the repository\. Check the dir input\.$/);
 });
 
 test("installs nothing first for a Go app", () => {

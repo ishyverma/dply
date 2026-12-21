@@ -6,6 +6,14 @@ set -euo pipefail
 # Install scripts are other people's code, so they can't ask GitHub for an AWS sign-in.
 unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
 
+if [ $# -ne 2 ]; then
+  echo "::error::Usage: install-app.sh <app folder> <top of the repository>"
+  exit 1
+fi
+if [ ! -d "$1" ]; then
+  echo "::error::There is no folder called \"$1\" in the repository. Check the dir input."
+  exit 1
+fi
 folder=$(cd "$1" && pwd -P)
 top=$(cd "$2" && pwd -P)
 case "$folder/" in

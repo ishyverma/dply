@@ -81,7 +81,7 @@ runs:
       shell: bash
       env:
         APP_DIR: ${{ inputs.dir }}
-      run: '"$GITHUB_ACTION_PATH/action/install-app.sh" "$APP_DIR" "$GITHUB_WORKSPACE"'
+      run: 'bash "$GITHUB_ACTION_PATH/action/install-app.sh" "$APP_DIR" "$GITHUB_WORKSPACE"'
 
     - name: Sign in to AWS
       id: aws
